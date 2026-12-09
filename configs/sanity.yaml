@@ -1,0 +1,22 @@
+# Milestone 0 sanity check: one default tree, one exterior camera.
+# Any TreeParams / VisibilityParams field can be set here; omitted ones keep
+# their defaults (see undercanopy/tree.py and undercanopy/visibility.py).
+seed: 0
+
+tree:
+  leaf_area_density: 1.0   # m^2 of leaf per m^3 of crown
+  leaf_shell_frac: 0.5
+  n_fruits: 150
+  fruit_interior_frac: 0.5
+
+camera:
+  position: [4.0, 0.0, 1.5]   # 4 m from the trunk, 1.5 m high
+  target: [0.0, 0.0, 2.0]     # crown centre
+  hfov_deg: 66.0              # Raspberry Pi Camera Module 3, standard lens
+  width: 4608
+  height: 2592
+
+visibility:
+  min_diameter_px: 16.0
+  min_visible_frac: 0.3
+  n_samples: 32
