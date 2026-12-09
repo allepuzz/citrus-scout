@@ -1,0 +1,250 @@
+"""Procedural tree: trunk cylinder, ellipsoidal crown of leaf quads, spherical fruit.
+
+Everything is parameterised and seeded. Units are metres. The ground is z = 0 and
+the trunk axis is the z axis.
+
+Positions inside the crown are described by a normalised radius ``s`` in [0, 1]:
+a point ``p`` has ``s = |(p - centre) / semi_axes|``, so ``s = 1`` is the crown
+surface. The "outer shell" is ``s >= shell_inner``; the "interior" is the rest.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class TreeParams:
+    # Geometry
+    trunk_height: float = 0.5  # ground to crown skirt [m]
+    trunk_radius: float = 0.08  # [m]
+    crown_radius: float = 1.8  # horizontal semi-axis of the crown [m]
+    tree_height: float = 3.5  # ground to top of crown [m]
+    # Where the outer shell starts, as normalised radius. Shared by leaves and fruit.
+    shell_inner: float = 0.7
+    # Leaves
+    leaf_size: float = 0.08  # side of the square leaf quad [m]
+    leaf_area_density: float = 1.0  # one-sided leaf area per crown volume [m^2/m^3]
+    leaf_shell_frac: float = 0.5  # share of leaves forced into the outer shell;
+    # the rest are uniform over the whole crown volume
+    # Fruit
+    n_fruits: int = 150
+    fruit_radius: float = 0.03  # [m]
+    fruit_interior_frac: float = 0.5  # share of fruit with s < shell_inner
+    # Debug: wrap the crown in a closed opaque ellipsoid (used by the tests)
+    opaque_shell: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0 < self.trunk_height < self.tree_height:
+            raise ValueError("need 0 < trunk_height < tree_height")
+        if not 0 < self.shell_inner < 1:
+            raise ValueError("shell_inner must be in (0, 1)")
+        for name in ("leaf_shell_frac", "fruit_interior_frac"):
+            if not 0 <= getattr(self, name) <= 1:
+                raise ValueError(f"{name} must be in [0, 1]")
+        if self.leaf_area_density < 0 or self.n_fruits < 0:
+            raise ValueError("leaf_area_density and n_fruits must be >= 0")
+
+    @property
+    def crown_semi_axes(self) -> np.ndarray:
+        half_height = (self.tree_height - self.trunk_height) / 2
+        return np.array([self.crown_radius, self.crown_radius, half_height])
+
+    @property
+    def crown_centre(self) -> np.ndarray:
+        return np.array([0.0, 0.0, (self.tree_height + self.trunk_height) / 2])
+
+    @property
+    def crown_volume(self) -> float:
+        return float(4 / 3 * np.pi * np.prod(self.crown_semi_axes))
+
+    @property
+    def n_leaves(self) -> int:
+        return int(round(self.leaf_area_density * self.crown_volume / self.leaf_size**2))
+
+
+@dataclass(frozen=True)
+class Tree:
+    params: TreeParams
+    seed: int
+    vertices: np.ndarray  # (V, 3) float32, occluder mesh (trunk + leaves [+ shell])
+    triangles: np.ndarray  # (T, 3) uint32
+    leaf_centres: np.ndarray  # (L, 3), kept for plotting
+    fruit_centres: np.ndarray  # (F, 3)
+    fruit_s: np.ndarray  # (F,) normalised radius of each fruit
+
+    @property
+    def fruit_radius(self) -> float:
+        return self.params.fruit_radius
+
+    @property
+    def fruit_is_interior(self) -> np.ndarray:
+        return self.fruit_s < self.params.shell_inner
+
+    def describe(self) -> dict:
+        return {"seed": self.seed, **asdict(self.params)}
+
+
+# --------------------------------------------------------------------------- sampling
+
+
+def _unit_vectors(rng: np.random.Generator, n: int) -> np.ndarray:
+    v = rng.normal(size=(n, 3))
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def _sample_s(rng: np.random.Generator, n: int, lo: float, hi: float) -> np.ndarray:
+    """Normalised radii uniform *in volume* between lo and hi."""
+    u = rng.uniform(size=n)
+    return np.cbrt(lo**3 + u * (hi**3 - lo**3))
+
+
+def _crown_points(
+    rng: np.random.Generator, params: TreeParams, s: np.ndarray
+) -> np.ndarray:
+    # A uniform point of the unit ball mapped through the semi-axes is uniform in
+    # the ellipsoid, because the map is affine.
+    return params.crown_centre + _unit_vectors(rng, len(s)) * s[:, None] * params.crown_semi_axes
+
+
+# --------------------------------------------------------------------------- meshes
+
+
+def cylinder_mesh(radius: float, height: float, segments: int = 24):
+    """Closed cylinder along z from 0 to height."""
+    ang = np.linspace(0, 2 * np.pi, segments, endpoint=False)
+    ring = np.stack([radius * np.cos(ang), radius * np.sin(ang)], axis=1)
+    bottom = np.column_stack([ring, np.zeros(segments)])
+    top = np.column_stack([ring, np.full(segments, height)])
+    verts = np.vstack([bottom, top, [[0, 0, 0]], [[0, 0, height]]])
+    i = np.arange(segments)
+    j = (i + 1) % segments
+    cb, ct = 2 * segments, 2 * segments + 1
+    tris = np.vstack(
+        [
+            np.column_stack([i, j, i + segments]),
+            np.column_stack([j, j + segments, i + segments]),
+            np.column_stack([np.full(segments, cb), j, i]),
+            np.column_stack([np.full(segments, ct), i + segments, j + segments]),
+        ]
+    )
+    return verts, tris
+
+
+def uv_sphere_mesh(n_lat: int = 8, n_lon: int = 12):
+    """Closed unit sphere with all vertices on the sphere (so it is inscribed)."""
+    lat = np.linspace(0, np.pi, n_lat + 1)[1:-1]
+    lon = np.linspace(0, 2 * np.pi, n_lon, endpoint=False)
+    verts = [[0.0, 0.0, 1.0]]
+    for th in lat:
+        for ph in lon:
+            verts.append([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)])
+    verts.append([0.0, 0.0, -1.0])
+    verts = np.array(verts)
+    south = len(verts) - 1
+    tris = []
+    for k in range(n_lon):
+        k2 = (k + 1) % n_lon
+        tris.append([0, 1 + k, 1 + k2])
+        base = 1 + (n_lat - 2) * n_lon
+        tris.append([south, base + k2, base + k])
+    for r in range(n_lat - 2):
+        a, b = 1 + r * n_lon, 1 + (r + 1) * n_lon
+        for k in range(n_lon):
+            k2 = (k + 1) % n_lon
+            tris.append([a + k, b + k, b + k2])
+            tris.append([a + k, b + k2, a + k2])
+    return verts, np.array(tris)
+
+
+def _leaf_quads(rng: np.random.Generator, centres: np.ndarray, size: float):
+    """One square per centre, with a uniformly random orientation."""
+    n = len(centres)
+    if n == 0:
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
+    normal = _unit_vectors(rng, n)
+    # Any vector not parallel to the normal gives an in-plane axis; a random one
+    # also randomises the rotation of the square about its normal.
+    helper = _unit_vectors(rng, n)
+    u = np.cross(normal, helper)
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    v = np.cross(normal, u)
+    h = size / 2
+    corners = np.stack(
+        [centres - h * u - h * v, centres + h * u - h * v, centres + h * u + h * v, centres - h * u + h * v],
+        axis=1,
+    )  # (n, 4, 3)
+    base = 4 * np.arange(n)[:, None]
+    tris = np.concatenate([base + [0, 1, 2], base + [0, 2, 3]])
+    return corners.reshape(-1, 3), tris
+
+
+def _merge(parts):
+    verts, tris, offset = [], [], 0
+    for v, t in parts:
+        verts.append(v)
+        tris.append(t + offset)
+        offset += len(v)
+    return np.vstack(verts).astype(np.float32), np.vstack(tris).astype(np.uint32)
+
+
+# --------------------------------------------------------------------------- fruit
+
+
+def _sample_fruit(rng: np.random.Generator, params: TreeParams):
+    n = params.n_fruits
+    if n == 0:
+        return np.zeros((0, 3)), np.zeros(0)
+    # Keep every fruit fully inside the crown surface.
+    s_max = 1 - params.fruit_radius / params.crown_semi_axes.min()
+    n_in = int(round(params.fruit_interior_frac * n))
+    is_interior = np.arange(n) < n_in
+    centres = np.zeros((n, 3))
+    s_all = np.zeros(n)
+    min_gap = 2 * params.fruit_radius
+    for i in range(n):
+        lo, hi = (0.0, params.shell_inner) if is_interior[i] else (params.shell_inner, s_max)
+        for _ in range(1000):
+            s = _sample_s(rng, 1, lo, hi)
+            p = _crown_points(rng, params, s)[0]
+            if i == 0 or np.min(np.linalg.norm(centres[:i] - p, axis=1)) >= min_gap:
+                centres[i], s_all[i] = p, s[0]
+                break
+        else:
+            raise RuntimeError("could not place fruit without overlap; too many fruits")
+    return centres, s_all
+
+
+# --------------------------------------------------------------------------- entry
+
+
+def generate_tree(params: TreeParams | None = None, seed: int = 0) -> Tree:
+    """Build a tree. Same params and seed give the same tree, bit for bit.
+
+    Leaves and fruit draw from independent random streams, so changing a leaf
+    parameter leaves the fruit positions untouched (and vice versa).
+    """
+    params = params or TreeParams()
+    leaf_rng, fruit_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
+
+    n_leaves = params.n_leaves
+    n_shell = int(round(params.leaf_shell_frac * n_leaves))
+    s = np.concatenate(
+        [
+            _sample_s(leaf_rng, n_shell, params.shell_inner, 1.0),
+            _sample_s(leaf_rng, n_leaves - n_shell, 0.0, 1.0),
+        ]
+    )
+    leaf_centres = _crown_points(leaf_rng, params, s)
+
+    parts = [cylinder_mesh(params.trunk_radius, params.trunk_height)]
+    parts.append(_leaf_quads(leaf_rng, leaf_centres, params.leaf_size))
+    if params.opaque_shell:
+        sv, st = uv_sphere_mesh(n_lat=24, n_lon=48)
+        parts.append((params.crown_centre + sv * params.crown_semi_axes, st))
+    vertices, triangles = _merge(parts)
+
+    fruit_centres, fruit_s = _sample_fruit(fruit_rng, params)
+    return Tree(params, seed, vertices, triangles, leaf_centres, fruit_centres, fruit_s)
