@@ -90,3 +90,7 @@ configs/
 tests/
 analysis/        # one script per figure
 ```
+
+## License
+
+Code: MIT, see [LICENSE](LICENSE).
