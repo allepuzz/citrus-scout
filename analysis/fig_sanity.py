@@ -43,6 +43,9 @@ def draw(ax, tree, camera, visible, a, b, title):
     ax.add_patch(
         Ellipse((centre[a], centre[b]), 2 * inner * semi[a], 2 * inner * semi[b], fill=False, ec="#4C7A34", lw=0.8, ls=":")
     )
+    for br in tree.branches:
+        ax.plot([br[a], br[3 + a]], [br[b], br[3 + b]], color="#6B4F3A", lw=40 * (br[6] + br[7]),
+                solid_capstyle="round", zorder=2)
     if b == 2:
         ax.add_patch(Rectangle((-p.trunk_radius, 0), 2 * p.trunk_radius, p.trunk_height, fc="#6B4F3A", ec="none"))
         ax.axhline(0, color="0.4", lw=0.8)

@@ -6,8 +6,11 @@ A drone sees only the outer layer of a tree crown. This repository asks, in
 simulation, how much fruit a ground robot photographing upwards from below the
 crown would add, and where it should stand to do so with few images.
 
-**Status: milestone 0.** One procedural tree, one pinhole camera, geometric
-visibility by ray casting, with tests. No view sets, no planner, no results yet.
+**Status: milestone 1.** Procedural tree, pinhole camera, geometric visibility
+by ray casting, three view sets, and a sweep over leaf density. No planner yet.
+The hypotheses and their thresholds were fixed before the sweep, in
+[HYPOTHESES.md](HYPOTHESES.md). No real data has been used: every number below
+comes from the simulator with uncalibrated parameters.
 
 ## Install
 
@@ -28,18 +31,79 @@ uv run python -m undercanopy.run configs/sanity.yaml
 
 # Sanity figure -> analysis/figures/fig_sanity.png
 uv run python analysis/fig_sanity.py
+
+# Milestone 1 sweep: 24 configurations x 30 trees, about 90 s on a laptop
+uv run python -m undercanopy.run configs/h1_sweep.yaml --out results/h1_sweep.jsonl
+
+# Milestone 1 figures and table, from the latest run in that file
+uv run python analysis/fig_h1.py
 ```
 
 Every run takes a seed and a YAML config, and appends one JSON line holding the
-resolved config, the seed, the git commit and the results.
+resolved config, the seed, the git commit and the results. `results/` is not
+versioned: regenerate it with the commands above.
 
 ## Sanity figure
 
 ![One tree, one camera, fruit coloured by visibility](analysis/figures/fig_sanity.png)
 
 With `configs/sanity.yaml` (seed 0, one exterior camera 4 m from the trunk) the
-run reports 84 of 150 fruit visible. This is a check that the geometry behaves,
+run reports 76 of 150 fruit visible. This is a check that the geometry behaves,
 not a finding: it is one tree, one camera, and uncalibrated default parameters.
+
+## Milestone 1: how much fruit each view set sees
+
+Three view sets, defined in `configs/h1_sweep.yaml`:
+
+- `aerial`: 5 views at 10 m altitude, one nadir and four obliques at 45°.
+- `exterior`: 8 views on a ring 2.5 m outside the drip line, 1.5 m high,
+  aimed at the crown centre.
+- `undercanopy`: 20 views on a 0.6 m grid inside the drip line, camera 0.3 m
+  above the ground, looking straight up.
+
+![Fruit visible per view set against leaf density](analysis/figures/fig_visible_vs_density.png)
+
+![Gap fraction and under-canopy gain against leaf density](analysis/figures/fig_gap_fraction.png)
+
+Mean ± 95 % confidence interval over 30 random trees, for 50 % of the fruit in
+the crown interior. The full table, including 20 % and 80 % interior fruit, is
+in [analysis/tables/h1_summary.csv](analysis/tables/h1_summary.csv).
+
+| Leaf area density [m²/m³] | Gap fraction from trunk [%] | Aerial + exterior [%] | All three [%] | Under-canopy gain [points] |
+|---|---|---|---|---|
+| 0 | 82.9 ± 0.4 | 100.0 ± 0.0 | 100.0 ± 0.0 | 0.0 ± 0.0 |
+| 0.5 | 47.5 ± 0.8 | 100.0 ± 0.0 | 100.0 ± 0.0 | 0.0 ± 0.0 |
+| 1 | 26.8 ± 0.7 | 100.0 ± 0.0 | 100.0 ± 0.0 | 0.0 ± 0.0 |
+| 2 | 9.0 ± 0.2 | 99.5 ± 0.2 | 99.8 ± 0.1 | 0.3 ± 0.2 |
+| 3 | 3.1 ± 0.2 | 95.2 ± 0.4 | 98.1 ± 0.4 | 2.9 ± 0.5 |
+| 4 | 0.9 ± 0.1 | 82.0 ± 1.1 | 89.5 ± 0.8 | 7.6 ± 0.6 |
+| 6 | 0.1 ± 0.0 | 51.3 ± 1.5 | 60.8 ± 1.4 | 9.5 ± 0.8 |
+| 8 | 0.0 ± 0.0 | 33.0 ± 1.3 | 37.9 ± 1.2 | 4.9 ± 0.5 |
+
+What the sweep shows, for this tree model and these view sets:
+
+- Aerial and exterior views together see less than 60 % of the fruit only at
+  the dense end of the sweep: from 6 m²/m³ with 50 % or 80 % interior fruit,
+  and at 8 m²/m³ with 20 %.
+- The under-canopy gain is largest at 6 m²/m³ and reaches 11.1 ± 1.1 points
+  at most (80 % interior fruit). It does not reach 15 points anywhere in the
+  sweep. At 8 m²/m³ it falls back to about 5 points, because the under-canopy
+  views are occluded too.
+- Below 2 m²/m³ the crown is transparent enough that exterior views see
+  nearly everything and there is nothing left to gain.
+
+**H1 is not evaluated here.** It is stated at realistic leaf density, which is
+defined by a field calibration that has not been done (see
+[HYPOTHESES.md](HYPOTHESES.md) and [docs/field_protocol.md](docs/field_protocol.md)).
+
+Caveats that bear directly on these numbers:
+
+- The view sets are not matched in size (5, 8 and 20 images).
+- The under-canopy cameras look straight up through a 66° lens. Tilted views
+  or a wide lens might see more; neither was tried.
+- The simulated gap fraction is already below 1 % at 4 m²/m³. The calibration
+  measure saturates in the range where the hypothesis is decided, so a field
+  gap fraction near zero will not single out one density.
 
 ## Visibility criterion
 
@@ -61,7 +125,7 @@ placeholders, not measurements; none has been calibrated against a real tree.
 | Assumption | Parameter (default) |
 |---|---|
 | The trunk is a vertical cylinder that stops at the crown skirt | `trunk_height` (0.5 m), `trunk_radius` (0.08 m) |
-| There are no branches: nothing woody inside the crown | none |
+| Wood inside the crown is a few straight tapered limbs: main branches from the trunk top to the shell boundary, each with secondary limbs. No twigs | `n_main_branches` (4), `n_sub_branches` (3), `branch_radius` (0.035 m) |
 | The crown is an ellipsoid, circular in plan | `crown_radius` (1.8 m), `tree_height` (3.5 m) |
 | The crown splits into an interior and an outer shell at a fixed normalised radius | `shell_inner` (0.7) |
 | Leaves are flat opaque squares of one size | `leaf_size` (0.08 m) |
@@ -71,24 +135,29 @@ placeholders, not measurements; none has been calibrated against a real tree.
 | Leaves are placed independently: no clumping on shoots | none |
 | Fruit are spheres of one size | `fruit_radius` (0.03 m), `n_fruits` (150) |
 | A fixed share of fruit lies in the interior, uniform in volume within each zone | `fruit_interior_frac` (0.5) |
-| Fruit do not overlap each other, but may intersect leaves | none |
+| Fruit do not overlap each other or the branches, but may intersect leaves | none |
 | Fruit positions are independent of leaf positions | none |
 | The camera is an ideal pinhole: no distortion, blur, exposure or depth of field | `hfov_deg` (66), `width`, `height` (4608 x 2592) |
 | "Visible" is purely geometric: no detector, no lighting, no colour contrast | `min_diameter_px`, `min_visible_frac`, `n_samples` |
 | Partial visibility is measured over the fruit's image silhouette | `n_samples` (32) |
 | The ground and neighbouring trees do not occlude | none |
+| Aerial, exterior and under-canopy cameras share the same intrinsics | `camera` block of the config |
+| Camera poses are exact: no positioning or pointing error | none |
+| Gap fraction counts every ray that hits nothing as sky, on a coarse pixel grid, averaged over views around the trunk | `gap_fraction` block (4 views, 96 x 54 grid) |
 
 ## Layout
 
 ```
 undercanopy/
   tree.py        # procedural tree generator
-  camera.py      # pinhole camera
-  visibility.py  # ray casting and the visibility criterion
+  camera.py      # pinhole camera and view sets
+  visibility.py  # ray casting, visibility criterion, gap fraction
   run.py         # CLI: YAML config -> results.jsonl
 configs/
 tests/
-analysis/        # one script per figure
+analysis/        # scripts that generate each figure and table
+docs/field_protocol.md
+HYPOTHESES.md    # hypotheses and thresholds, fixed before the sweeps
 ```
 
 ## License
