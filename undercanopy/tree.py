@@ -1,4 +1,4 @@
-"""Procedural tree: trunk cylinder, ellipsoidal crown of leaf quads, spherical fruit.
+"""Procedural tree: trunk, scaffold branches, ellipsoidal crown of leaf quads, fruit.
 
 Everything is parameterised and seeded. Units are metres. The ground is z = 0 and
 the trunk axis is the z axis.
@@ -22,6 +22,11 @@ class TreeParams:
     trunk_radius: float = 0.08  # [m]
     crown_radius: float = 1.8  # horizontal semi-axis of the crown [m]
     tree_height: float = 3.5  # ground to top of crown [m]
+    # Branches: straight tapered limbs. Main branches leave the trunk top towards
+    # the shell; each carries n_sub_branches secondary limbs.
+    n_main_branches: int = 4
+    n_sub_branches: int = 3
+    branch_radius: float = 0.035  # main branch radius at the trunk [m]
     # Where the outer shell starts, as normalised radius. Shared by leaves and fruit.
     shell_inner: float = 0.7
     # Leaves
@@ -46,6 +51,8 @@ class TreeParams:
                 raise ValueError(f"{name} must be in [0, 1]")
         if self.leaf_area_density < 0 or self.n_fruits < 0:
             raise ValueError("leaf_area_density and n_fruits must be >= 0")
+        if self.n_main_branches < 0 or self.n_sub_branches < 0:
+            raise ValueError("branch counts must be >= 0")
 
     @property
     def crown_semi_axes(self) -> np.ndarray:
@@ -72,6 +79,7 @@ class Tree:
     vertices: np.ndarray  # (V, 3) float32, occluder mesh (trunk + leaves [+ shell])
     triangles: np.ndarray  # (T, 3) uint32
     leaf_centres: np.ndarray  # (L, 3), kept for plotting
+    branches: np.ndarray  # (B, 8): start xyz, end xyz, start radius, end radius
     fruit_centres: np.ndarray  # (F, 3)
     fruit_s: np.ndarray  # (F,) normalised radius of each fruit
 
@@ -159,6 +167,74 @@ def uv_sphere_mesh(n_lat: int = 8, n_lon: int = 12):
     return verts, np.array(tris)
 
 
+def frustum_mesh(p0: np.ndarray, p1: np.ndarray, r0: float, r1: float, segments: int = 10):
+    """Closed tapered cylinder from p0 (radius r0) to p1 (radius r1)."""
+    axis = p1 - p0
+    axis = axis / np.linalg.norm(axis)
+    helper = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(axis, helper)
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    ang = np.linspace(0, 2 * np.pi, segments, endpoint=False)
+    ring = np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v
+    verts = np.vstack([p0 + r0 * ring, p1 + r1 * ring, [p0], [p1]])
+    i = np.arange(segments)
+    j = (i + 1) % segments
+    c0, c1 = 2 * segments, 2 * segments + 1
+    tris = np.vstack(
+        [
+            np.column_stack([i, j, i + segments]),
+            np.column_stack([j, j + segments, i + segments]),
+            np.column_stack([np.full(segments, c0), j, i]),
+            np.column_stack([np.full(segments, c1), i + segments, j + segments]),
+        ]
+    )
+    return verts, tris
+
+
+def _crown_direction(azimuth: float, latitude: float) -> np.ndarray:
+    return np.array(
+        [np.cos(latitude) * np.cos(azimuth), np.cos(latitude) * np.sin(azimuth), np.sin(latitude)]
+    )
+
+
+def _sample_branches(rng: np.random.Generator, params: TreeParams) -> np.ndarray:
+    """Scaffold limbs as rows of (start, end, start radius, end radius).
+
+    Main branches start at the trunk top, spread evenly in azimuth with jitter,
+    and end near the interior/shell boundary. Secondary branches fork from the
+    outer half of a main branch and end inside the shell.
+    """
+    n = params.n_main_branches
+    rows = []
+    centre, semi = params.crown_centre, params.crown_semi_axes
+    base = np.array([0.0, 0.0, params.trunk_height])
+    r_main = params.branch_radius
+    for k in range(n):
+        az = 2 * np.pi * (k + rng.uniform(-0.25, 0.25)) / n
+        lat = np.radians(rng.uniform(-15, 45))
+        s_end = rng.uniform(params.shell_inner - 0.05, params.shell_inner + 0.1)
+        tip = centre + semi * s_end * _crown_direction(az, lat)
+        rows.append([*base, *tip, r_main, r_main / 2])
+        for _ in range(params.n_sub_branches):
+            t = rng.uniform(0.4, 0.85)
+            start = base + t * (tip - base)
+            sub_az = az + np.radians(rng.uniform(-50, 50))
+            sub_lat = np.clip(lat + np.radians(rng.uniform(-35, 35)), -np.pi / 3, np.pi / 2.2)
+            s_sub = rng.uniform(params.shell_inner + 0.1, 0.95)
+            end = centre + semi * s_sub * _crown_direction(sub_az, sub_lat)
+            r_start = r_main * (1 - t / 2) * 0.7
+            rows.append([*start, *end, r_start, r_start / 2])
+    return np.array(rows).reshape(-1, 8)
+
+
+def _distance_to_segments(point: np.ndarray, branches: np.ndarray) -> np.ndarray:
+    a, b = branches[:, :3], branches[:, 3:6]
+    ab = b - a
+    t = np.clip(np.einsum("ij,ij->i", point - a, ab) / np.einsum("ij,ij->i", ab, ab), 0, 1)
+    return np.linalg.norm(point - (a + t[:, None] * ab), axis=1)
+
+
 def _leaf_quads(rng: np.random.Generator, centres: np.ndarray, size: float):
     """One square per centre, with a uniformly random orientation."""
     n = len(centres)
@@ -193,7 +269,7 @@ def _merge(parts):
 # --------------------------------------------------------------------------- fruit
 
 
-def _sample_fruit(rng: np.random.Generator, params: TreeParams):
+def _sample_fruit(rng: np.random.Generator, params: TreeParams, branches: np.ndarray):
     n = params.n_fruits
     if n == 0:
         return np.zeros((0, 3)), np.zeros(0)
@@ -209,6 +285,10 @@ def _sample_fruit(rng: np.random.Generator, params: TreeParams):
         for _ in range(1000):
             s = _sample_s(rng, 1, lo, hi)
             p = _crown_points(rng, params, s)[0]
+            if len(branches) and np.any(
+                _distance_to_segments(p, branches) < branches[:, 6] + params.fruit_radius
+            ):
+                continue  # would sit inside a branch
             if i == 0 or np.min(np.linalg.norm(centres[:i] - p, axis=1)) >= min_gap:
                 centres[i], s_all[i] = p, s[0]
                 break
@@ -223,11 +303,14 @@ def _sample_fruit(rng: np.random.Generator, params: TreeParams):
 def generate_tree(params: TreeParams | None = None, seed: int = 0) -> Tree:
     """Build a tree. Same params and seed give the same tree, bit for bit.
 
-    Leaves and fruit draw from independent random streams, so changing a leaf
-    parameter leaves the fruit positions untouched (and vice versa).
+    Leaves, fruit and branches draw from independent random streams, so changing
+    a leaf parameter leaves the fruit and the branches untouched. Fruit is placed
+    clear of the branches, so branch parameters do move the fruit.
     """
     params = params or TreeParams()
-    leaf_rng, fruit_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
+    leaf_rng, fruit_rng, branch_rng = (
+        np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(3)
+    )
 
     n_leaves = params.n_leaves
     n_shell = int(round(params.leaf_shell_frac * n_leaves))
@@ -239,12 +322,14 @@ def generate_tree(params: TreeParams | None = None, seed: int = 0) -> Tree:
     )
     leaf_centres = _crown_points(leaf_rng, params, s)
 
+    branches = _sample_branches(branch_rng, params)
     parts = [cylinder_mesh(params.trunk_radius, params.trunk_height)]
+    parts += [frustum_mesh(b[:3], b[3:6], b[6], b[7]) for b in branches]
     parts.append(_leaf_quads(leaf_rng, leaf_centres, params.leaf_size))
     if params.opaque_shell:
         sv, st = uv_sphere_mesh(n_lat=24, n_lon=48)
         parts.append((params.crown_centre + sv * params.crown_semi_axes, st))
     vertices, triangles = _merge(parts)
 
-    fruit_centres, fruit_s = _sample_fruit(fruit_rng, params)
-    return Tree(params, seed, vertices, triangles, leaf_centres, fruit_centres, fruit_s)
+    fruit_centres, fruit_s = _sample_fruit(fruit_rng, params, branches)
+    return Tree(params, seed, vertices, triangles, leaf_centres, branches, fruit_centres, fruit_s)

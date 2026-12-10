@@ -56,3 +56,41 @@ def test_camera_projection():
     up = Camera.look_at([0.5, 0.0, 0.3], [0.5, 0.0, 3.0])
     assert np.allclose(up.forward, [0, 0, 1])
     assert np.allclose(up.rotation @ up.rotation.T, np.eye(3))
+
+
+def test_branches_stay_inside_crown_and_clear_of_fruit():
+    params = TreeParams(n_fruits=200)
+    tree = generate_tree(params, seed=2)
+    assert len(tree.branches) == params.n_main_branches * (1 + params.n_sub_branches)
+    assert np.all(normalised_radius(params, tree.branches[:, 3:6]) < 1)
+    # Sample points along every branch: no fruit centre closer than both radii.
+    for b in tree.branches:
+        pts = b[:3] + np.linspace(0, 1, 50)[:, None] * (b[3:6] - b[:3])
+        d = np.linalg.norm(tree.fruit_centres[:, None] - pts[None], axis=2).min()
+        assert d >= b[7] + params.fruit_radius
+
+
+def test_branch_hides_fruit_behind_it():
+    from dataclasses import replace
+
+    from undercanopy.visibility import Scene, visible_fruits
+
+    tree = generate_tree(TreeParams(n_fruits=0, leaf_area_density=0.0, n_sub_branches=0), seed=0)
+    b = tree.branches[0]
+    mid = (b[:3] + b[3:6]) / 2
+    axis = (b[3:6] - b[:3]) / np.linalg.norm(b[3:6] - b[:3])
+    side = np.cross(axis, [0.0, 0.0, 1.0])
+    side /= np.linalg.norm(side)
+    # Fruit of 1 cm radius right behind a ~2.6 cm radius branch, camera opposite.
+    params = replace(tree.params, fruit_radius=0.01)
+    behind = replace(tree, params=params, fruit_centres=(mid - 0.08 * side)[None], fruit_s=np.zeros(1))
+    cam = Camera.look_at(mid + 1.0 * side, mid, hfov_deg=66.0, width=1920, height=1080)
+    assert visible_fruits(Scene(behind), cam).tolist() == [False]
+    front = replace(behind, fruit_centres=(mid + 0.08 * side)[None])
+    assert visible_fruits(Scene(front), cam).tolist() == [True]
+
+
+def test_leaf_params_do_not_move_branches():
+    a = generate_tree(TreeParams(leaf_area_density=0.5), seed=7)
+    b = generate_tree(TreeParams(leaf_area_density=3.0), seed=7)
+    assert np.array_equal(a.branches, b.branches)

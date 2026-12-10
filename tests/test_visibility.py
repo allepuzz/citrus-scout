@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -11,18 +13,11 @@ CAM = dict(hfov_deg=66.0, width=1920, height=1080)
 
 
 def tree_with_fruit(positions, **overrides):
-    """A default tree whose fruit is replaced by the given positions."""
-    params = TreeParams(n_fruits=0, **overrides)
-    tree = generate_tree(params, seed=0)
+    """A bare tree (trunk only unless overridden) carrying fruit at given positions."""
+    params = TreeParams(n_fruits=0, **{"n_main_branches": 0, **overrides})
     positions = np.atleast_2d(np.asarray(positions, dtype=float))
-    return type(tree)(
-        params=tree.params,
-        seed=tree.seed,
-        vertices=tree.vertices,
-        triangles=tree.triangles,
-        leaf_centres=tree.leaf_centres,
-        fruit_centres=positions,
-        fruit_s=np.zeros(len(positions)),
+    return replace(
+        generate_tree(params, seed=0), fruit_centres=positions, fruit_s=np.zeros(len(positions))
     )
 
 
@@ -113,6 +108,7 @@ def test_same_seed_same_tree_and_result():
     c = generate_tree(TreeParams(), seed=12)
     assert np.array_equal(a.vertices, b.vertices)
     assert np.array_equal(a.triangles, b.triangles)
+    assert np.array_equal(a.branches, b.branches)
     assert np.array_equal(a.fruit_centres, b.fruit_centres)
     assert not np.array_equal(a.fruit_centres, c.fruit_centres)
     va = visible_fraction(Scene(a), cam, VisibilityParams())
