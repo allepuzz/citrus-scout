@@ -1,0 +1,71 @@
+# Hypotheses
+
+Recorded on **2026-12-10**, before any sweep was run. The git history of this
+file is the evidence of that order. Thresholds are not to be edited after
+results exist; later changes go in a dated addendum at the bottom.
+
+The question, hypotheses and thresholds are the author's (Ángel Allepuz). They
+were stated in Spanish; the original wording is kept next to the translation.
+
+## Question
+
+How much of the fruit on a lemon tree cannot be seen from outside the crown, and
+how much of it does a ground robot recover by photographing upwards from the
+ground?
+
+> ¿Cuánta fruta de un limonero no se ve desde fuera de la copa, y cuánta
+> recupera un robot terrestre que fotografía desde el suelo hacia arriba?
+
+## H1 (occlusion)
+
+At realistic leaf density, aerial and exterior views together see less than
+**60 %** of the fruit, and under-canopy views add at least **15 percentage
+points**.
+
+- **Refuted** if under-canopy views add fewer than **5** points.
+- Between **5 and 15** points: reported as a **small effect**.
+
+> Aéreas + exteriores ven menos del 60 % de la fruta; bajo copa añade al menos
+> 15 puntos; refutada si añade menos de 5; entre 5 y 15 se reporta como efecto
+> pequeño.
+
+## H2 (planning)
+
+With a budget of N images, choosing the views recovers more fruit than a fixed
+circle around the trunk.
+
+- Primary budget: **N = 8**. Secondary: **N = 4** and **N = 16**.
+- Comparison is **paired by tree**.
+- **Refuted** if the 95 % confidence interval of the difference includes 0.
+
+> Con un presupuesto de N imágenes, elegir las vistas recupera más fruta que un
+> círculo fijo alrededor del tronco. N = 8 (secundarios 4 y 16), comparación
+> pareada por árbol, refutada si el IC del 95 % de la diferencia incluye 0.
+
+## What "realistic leaf density" means
+
+It is not a number chosen in advance. It will be set by calibration: the
+realistic density is the simulator leaf density whose **gap fraction, looking
+straight up from next to the trunk**, matches the gap fraction measured in the
+orchard with the same camera and the same framing (see
+`docs/field_protocol.md`).
+
+Until that measurement exists, H1 cannot be evaluated. Milestone 1 therefore
+runs with leaf density as a sweep variable and reports results against the
+simulated gap fraction; it does not pronounce on H1.
+
+## Operational definitions
+
+These were not part of the author's statement. They are the implementer's
+reading of it, fixed here so that they also predate the sweeps.
+
+- "Fraction of fruit seen" by a set of views: share of a tree's fruit that is
+  visible, under the criterion in the README, from at least one view of the set.
+- "Aerial and exterior together": the union of the `aerial` and `exterior`
+  view sets as configured in `configs/h1_sweep.yaml`.
+- "Under-canopy adds X points": fraction seen by all three sets together minus
+  fraction seen by aerial and exterior together, in percentage points.
+- Statistics: mean over at least 30 random trees per configuration, with a
+  95 % Student-t confidence interval between trees.
+- H2's "choosing the views" refers to the greedy planner that does not use
+  ground truth (milestone 2). The oracle is an upper bound, not the test.
