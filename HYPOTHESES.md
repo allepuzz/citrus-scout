@@ -69,3 +69,61 @@ reading of it, fixed here so that they also predate the sweeps.
   95 % Student-t confidence interval between trees.
 - H2's "choosing the views" refers to the greedy planner that does not use
   ground truth (milestone 2). The oracle is an upper bound, not the test.
+
+---
+
+## Addendum, 2026-12-11: change of question
+
+Decided by the author on 2026-12-11, after seeing the milestone 1 results
+(run `91ea74bb6c0e`). The text above is left untouched.
+
+### What changes
+
+- The fruit count is dropped as the main goal. In the author's orchard the
+  count comes for free with the manual harvest. The manual work worth saving is
+  the **early detection of disease**, which is what the companion project
+  (citrus-scout) is about.
+- New question: **how much of the leaf surface, upper side and underside, does
+  each platform see with enough detail to look for symptoms, and how well and
+  how fast can different ground robots collect those views?**
+- Target date moves to **2027-01-21**. The output is a blog post, not a paper.
+
+> El recuento está bien pero lo quitamos, e investigamos si con diferentes
+> robots terrestres podemos hacer mejores detecciones de enfermedades.
+
+### Status of H1 and H2
+
+- **H1 was never evaluated.** It needed a field calibration of leaf density
+  that was not done. The milestone 1 numbers stay in the README as a secondary
+  result. They are not presented as confirming or refuting H1.
+- **H2 was never tested.** No planner was built.
+
+### The new study is exploratory
+
+The author chose not to state thresholds: "lo que salga, sale". There is
+therefore **no hypothesis to confirm or refute**, and the write-up must not
+present any result as a confirmed prediction.
+
+### Definitions fixed before the first leaf sweep
+
+These are the implementer's choices, written down before any leaf result
+exists so that they cannot be tuned afterwards.
+
+- Each leaf has two sides. The **upper side** is the one whose normal has a
+  positive vertical component; the **underside** is the other one.
+- A camera observes one side of a leaf when at least **50 %** of a 3 x 3 grid
+  of points on the leaf project inside the image with a free ray to the camera.
+- The **resolution** of that observation is the image sampling on the leaf
+  along its most foreshortened direction:
+  `focal_px / depth * |cos(incidence)|`, in pixels per millimetre.
+- A side counts as **seen at threshold T** by a view set when some camera of
+  the set observes it with resolution of at least T. Results are reported at
+  **T = 0.25, 0.5 and 1.0 px/mm**. Which of these is enough to detect a real
+  symptom is not known and is not claimed.
+- The simulator says whether a leaf is seen and at what resolution. It does
+  **not** say whether a disease would be detected.
+- View sets, tree model and statistics are those of milestone 1 (30 trees per
+  point, mean and 95 % Student-t interval), with 50 % of fruit in the interior.
+- The robot comparison (wheeled, tracked, whegs, hexapod) is done in MuJoCo
+  with open-loop control. Its metrics will be fixed in a further dated addendum
+  before the first comparison run.
