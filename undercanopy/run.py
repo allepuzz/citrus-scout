@@ -1,40 +1,63 @@
-"""CLI: YAML config -> one line appended to a results .jsonl.
+"""CLI: YAML config -> lines appended to a results .jsonl.
 
     uv run python -m undercanopy.run configs/sanity.yaml
+    uv run python -m undercanopy.run configs/h1_sweep.yaml --out results/h1_sweep.jsonl
 
-The line holds the full resolved config, the seed, the git commit and the
-results, so any number can be traced back to what produced it.
+Two kinds of config:
+
+* single view (has a ``camera`` block with position and target): one tree, one
+  camera, one line;
+* view sets (has a ``views`` block): every combination of the ``sweep`` values
+  times every seed, one line per tree.
+
+Each line holds the resolved config, the seed, the git commit, a run id shared
+by all lines of one invocation, and the results.
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import subprocess
+import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import yaml
 
-from .camera import Camera
+from .camera import (
+    Camera,
+    aerial_views,
+    exterior_views,
+    trunk_upward_views,
+    undercanopy_views,
+)
 from .tree import Tree, TreeParams, generate_tree
-from .visibility import Scene, VisibilityParams, visible_fruits
+from .visibility import Scene, VisibilityParams, gap_fraction, visible_from_any, visible_fruits
+
+SINGLE_KEYS = {"seed", "tree", "camera", "visibility"}
+SWEEP_KEYS = {"seeds", "tree", "camera", "views", "gap_fraction", "visibility", "sweep"}
+VIEW_SETS = ("aerial", "exterior", "undercanopy")
 
 
 def load_config(path: str | Path) -> dict:
     with open(path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
-    unknown = set(cfg) - {"seed", "tree", "camera", "visibility"}
+    allowed = SWEEP_KEYS if "views" in cfg else SINGLE_KEYS
+    unknown = set(cfg) - allowed
     if unknown:
         raise ValueError(f"unknown config keys: {sorted(unknown)}")
-    if "seed" not in cfg or "camera" not in cfg:
-        raise ValueError("config needs at least 'seed' and 'camera'")
     return cfg
 
 
+# --------------------------------------------------------------------------- single view
+
+
 def build(cfg: dict) -> tuple[Tree, Camera, VisibilityParams]:
-    """Turn a config dict into objects. Unknown parameter names raise TypeError."""
+    """Turn a single-view config into objects. Unknown parameter names raise TypeError."""
     tree = generate_tree(TreeParams(**cfg.get("tree", {})), seed=int(cfg["seed"]))
     cam_cfg = dict(cfg["camera"])
     camera = Camera.look_at(cam_cfg.pop("position"), cam_cfg.pop("target"), **cam_cfg)
@@ -43,10 +66,13 @@ def build(cfg: dict) -> tuple[Tree, Camera, VisibilityParams]:
 
 def evaluate(tree: Tree, camera: Camera, vis: VisibilityParams) -> tuple[np.ndarray, dict]:
     visible = visible_fruits(Scene(tree), camera, vis)
+    return visible, {"n_leaves": int(len(tree.leaf_centres)), **_count(tree, visible)}
+
+
+def _count(tree: Tree, visible: np.ndarray) -> dict:
     interior = tree.fruit_is_interior
     n = len(visible)
-    results = {
-        "n_leaves": int(len(tree.leaf_centres)),
+    return {
         "n_fruits": int(n),
         "n_visible": int(visible.sum()),
         "visible_frac": float(visible.mean()) if n else None,
@@ -55,7 +81,69 @@ def evaluate(tree: Tree, camera: Camera, vis: VisibilityParams) -> tuple[np.ndar
         "n_shell": int((~interior).sum()),
         "n_shell_visible": int((visible & ~interior).sum()),
     }
-    return visible, results
+
+
+# --------------------------------------------------------------------------- view sets
+
+
+def build_view_sets(views_cfg: dict, params: TreeParams, intrinsics: dict) -> dict[str, list[Camera]]:
+    """The three view sets for a tree of the given geometry."""
+    unknown = set(views_cfg) - set(VIEW_SETS)
+    if unknown:
+        raise ValueError(f"unknown view sets: {sorted(unknown)}")
+    centre = params.crown_centre
+    return {
+        "aerial": aerial_views(centre, **views_cfg.get("aerial", {}), **intrinsics),
+        "exterior": exterior_views(
+            centre, params.crown_radius, **views_cfg.get("exterior", {}), **intrinsics
+        ),
+        "undercanopy": undercanopy_views(
+            params.crown_radius, **views_cfg.get("undercanopy", {}), **intrinsics
+        ),
+    }
+
+
+def evaluate_view_sets(tree: Tree, cfg: dict) -> dict:
+    """Fruit seen by each view set and by their unions, plus the trunk gap fraction."""
+    intrinsics = cfg.get("camera", {})
+    vis = VisibilityParams(**cfg.get("visibility", {}))
+    sets = build_view_sets(cfg["views"], tree.params, intrinsics)
+    scene = Scene(tree)
+    seen = {name: visible_from_any(scene, cams, vis) for name, cams in sets.items()}
+    seen["aerial+exterior"] = seen["aerial"] | seen["exterior"]
+    seen["all"] = seen["aerial+exterior"] | seen["undercanopy"]
+
+    gap_cfg = dict(cfg.get("gap_fraction", {}))
+    grid = tuple(gap_cfg.pop("grid", (96, 54)))
+    gap_cams = trunk_upward_views(**gap_cfg, **intrinsics)
+    gaps = [gap_fraction(scene, cam, grid) for cam in gap_cams]
+
+    outside, everything = seen["aerial+exterior"], seen["all"]
+    n = len(everything)
+    return {
+        "n_leaves": int(len(tree.leaf_centres)),
+        "n_views": {name: len(cams) for name, cams in sets.items()},
+        "sets": {name: _count(tree, mask) for name, mask in seen.items()},
+        # Percentage points of fruit that only the under-canopy views see.
+        "undercanopy_gain_pp": float(100 * (everything.sum() - outside.sum()) / n) if n else None,
+        "trunk_gap_fraction": float(np.mean(gaps)),
+        "trunk_gap_fraction_per_view": [float(g) for g in gaps],
+    }
+
+
+def sweep_points(cfg: dict) -> list[dict]:
+    """Cartesian product of the ``sweep`` lists, as dicts of TreeParams overrides."""
+    sweep = cfg.get("sweep", {})
+    names = list(sweep)
+    return [dict(zip(names, values)) for values in itertools.product(*(sweep[n] for n in names))]
+
+
+def seeds_of(cfg: dict) -> list[int]:
+    s = cfg["seeds"]
+    return list(range(int(s["start"]), int(s["start"]) + int(s["count"])))
+
+
+# --------------------------------------------------------------------------- output
 
 
 def _git_commit() -> str | None:
@@ -73,31 +161,46 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config")
     parser.add_argument("--out", default="results/results.jsonl")
-    parser.add_argument("--seed", type=int, help="override the seed in the config")
+    parser.add_argument("--seed", type=int, help="single-view configs: override the seed")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    if args.seed is not None:
-        cfg["seed"] = args.seed
-    tree, camera, vis = build(cfg)
-    _, results = evaluate(tree, camera, vis)
-
-    record = {
+    header = {
+        "run_id": uuid.uuid4().hex[:12],
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": _git_commit(),
-        "config_file": str(args.config),
-        "seed": tree.seed,
-        "tree": tree.describe(),
-        "camera": camera.describe(),
-        "visibility": vis.describe(),
-        "results": results,
+        "config_file": Path(args.config).as_posix(),
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    if "views" not in cfg:
+        if args.seed is not None:
+            cfg["seed"] = args.seed
+        tree, camera, vis = build(cfg)
+        _, results = evaluate(tree, camera, vis)
+        record = {**header, "seed": tree.seed, "tree": tree.describe(),
+                  "camera": camera.describe(), "visibility": vis.describe(), "results": results}
+        with out.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record) + "\n")
+        print(json.dumps(results, indent=2))
+        print(f"appended 1 line to {out}")
+        return
+
+    points, seeds = sweep_points(cfg), seeds_of(cfg)
+    static = {k: cfg.get(k, {}) for k in ("camera", "views", "gap_fraction", "visibility")}
+    start = time.time()
     with out.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record) + "\n")
-    print(json.dumps(results, indent=2))
-    print(f"appended to {out}")
+        for i, point in enumerate(points):
+            params = TreeParams(**{**cfg.get("tree", {}), **point})
+            for seed in seeds:
+                tree = generate_tree(params, seed=seed)
+                record = {**header, "seed": seed, "sweep_point": point, "tree": tree.describe(),
+                          **static, "results": evaluate_view_sets(tree, cfg)}
+                fh.write(json.dumps(record) + "\n")
+            fh.flush()
+            print(f"[{i + 1}/{len(points)}] {point} done, {time.time() - start:.0f} s elapsed")
+    print(f"run {header['run_id']}: appended {len(points) * len(seeds)} lines to {out}")
 
 
 if __name__ == "__main__":

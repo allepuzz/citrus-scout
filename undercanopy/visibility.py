@@ -64,31 +64,33 @@ class Scene:
         return t_hit >= dist - eps
 
 
-def _facing_samples(centre: np.ndarray, radius: float, cam_pos: np.ndarray, k: int) -> np.ndarray:
-    """K points on the camera-facing side of a sphere, uniform over its silhouette.
+def _facing_samples(centres: np.ndarray, radius: float, cam_pos: np.ndarray, k: int) -> np.ndarray:
+    """K points on the camera-facing side of each sphere, uniform over its silhouette.
 
     A sunflower pattern on the disc seen by the camera is lifted onto the sphere,
     so each point stands for an equal share of the fruit's *image* area. That is
     the quantity a detector cares about. Deterministic: no random numbers.
+
+    centres is (N, 3); the result is (N, K, 3).
     """
-    to_cam = cam_pos - centre
-    d = np.linalg.norm(to_cam)
+    to_cam = cam_pos - centres
+    d = np.linalg.norm(to_cam, axis=1, keepdims=True)
     w = to_cam / d
-    helper = np.array([1.0, 0.0, 0.0]) if abs(w[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    helper = np.where(np.abs(w[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
     u = np.cross(w, helper)
-    u /= np.linalg.norm(u)
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
     v = np.cross(w, u)
     # From distance d only the cap with cos(angle) > r/d is seen; stay just inside it.
-    rho_max = 0.98 * np.sqrt(max(0.0, 1 - (radius / d) ** 2))
+    rho_max = 0.98 * np.sqrt(np.maximum(0.0, 1 - (radius / d) ** 2))  # (N, 1)
     i = np.arange(k)
-    rho = rho_max * np.sqrt((i + 0.5) / k)
+    rho = rho_max * np.sqrt((i + 0.5) / k)  # (N, K)
     phi = i * np.pi * (3 - np.sqrt(5))
     local = (
-        (rho * np.cos(phi))[:, None] * u
-        + (rho * np.sin(phi))[:, None] * v
-        + np.sqrt(1 - rho**2)[:, None] * w
+        (rho * np.cos(phi))[:, :, None] * u[:, None, :]
+        + (rho * np.sin(phi))[:, :, None] * v[:, None, :]
+        + np.sqrt(1 - rho**2)[:, :, None] * w[:, None, :]
     )
-    return centre + radius * local
+    return centres[:, None, :] + radius * local
 
 
 def visible_fraction(scene: Scene, camera: Camera, params: VisibilityParams) -> np.ndarray:
@@ -112,9 +114,8 @@ def visible_fraction(scene: Scene, camera: Camera, params: VisibilityParams) -> 
     if len(candidates) == 0:
         return frac
     k = params.n_samples
-    points = np.concatenate(
-        [_facing_samples(centres[i], tree.fruit_radius, camera.position, k) for i in candidates]
-    )
+    points = _facing_samples(centres[candidates], tree.fruit_radius, camera.position, k)
+    points = points.reshape(-1, 3)
     ok = camera.in_image(points) & scene.free_rays(camera.position, points)
     frac[candidates] = ok.reshape(len(candidates), k).mean(axis=1)
     return frac
@@ -124,3 +125,25 @@ def visible_fruits(scene: Scene, camera: Camera, params: VisibilityParams | None
     """Boolean mask over the tree's fruits: visible from this camera or not."""
     params = params or VisibilityParams()
     return visible_fraction(scene, camera, params) >= params.min_visible_frac
+
+
+def visible_from_any(scene: Scene, cameras, params: VisibilityParams | None = None) -> np.ndarray:
+    """Boolean mask over fruits: visible from at least one of the cameras."""
+    mask = np.zeros(len(scene.tree.fruit_centres), dtype=bool)
+    for camera in cameras:
+        mask |= visible_fruits(scene, camera, params)
+    return mask
+
+
+def gap_fraction(scene: Scene, camera: Camera, grid: tuple[int, int] = (96, 54)) -> float:
+    """Share of the image in which the camera sees sky: rays that hit nothing.
+
+    The image is sampled on a regular ``grid`` (columns, rows) of pixel centres.
+    Everything in the scene counts as not-sky: leaves, branches, trunk, fruit.
+    This is the simulated counterpart of thresholding a real upward photo into
+    sky and canopy, and is what the leaf density gets calibrated against.
+    """
+    dirs = camera.pixel_rays(*grid)
+    rays = np.concatenate([np.broadcast_to(camera.position, dirs.shape), dirs], axis=1)
+    t_hit = scene._scene.cast_rays(o3d.core.Tensor(rays.astype(np.float32)))["t_hit"].numpy()
+    return float(np.isinf(t_hit).mean())
