@@ -1,16 +1,19 @@
 # undercanopy
 
-Simulation of under-canopy view planning for fruit counting.
+Simulation of what a ground robot under a lemon tree can see of its leaves.
 
-A drone sees only the outer layer of a tree crown. This repository asks, in
-simulation, how much fruit a ground robot photographing upwards from below the
-crown would add, and where it should stand to do so with few images.
+A drone sees only the outer layer of a tree crown, and almost only the upper
+side of the leaves. This repository asks, in simulation, how much leaf surface,
+upper side and underside, each platform sees and at what resolution, as a first
+step towards early disease scouting from the ground.
 
-**Status: milestone 1.** Procedural tree, pinhole camera, geometric visibility
-by ray casting, three view sets, and a sweep over leaf density. No planner yet.
-The hypotheses and their thresholds were fixed before the sweep, in
-[HYPOTHESES.md](HYPOTHESES.md). No real data has been used: every number below
-comes from the simulator with uncalibrated parameters.
+**Status: leaf study done; robot comparison not started.** Procedural tree,
+pinhole camera, geometric visibility by ray casting, three view sets, sweeps
+over leaf density. The project first asked about fruit counting; the question
+changed on 2026-12-11 and the change is recorded in a dated addendum in
+[HYPOTHESES.md](HYPOTHESES.md). The leaf study is exploratory: it has no
+hypothesis to confirm. No real data has been used: every number below comes
+from the simulator with uncalibrated parameters.
 
 ## Install
 
@@ -37,6 +40,12 @@ uv run python -m undercanopy.run configs/h1_sweep.yaml --out results/h1_sweep.js
 
 # Milestone 1 figures and table, from the latest run in that file
 uv run python analysis/fig_h1.py
+
+# Leaf study sweep: 7 densities x 30 trees, about 5 min on a laptop
+uv run python -m undercanopy.run configs/leaf_sweep.yaml --out results/leaf_sweep.jsonl
+
+# Leaf study figure and table, from the latest run in that file
+uv run python analysis/fig_leaves.py
 ```
 
 Every run takes a seed and a YAML config, and appends one JSON line holding the
@@ -105,6 +114,45 @@ Caveats that bear directly on these numbers:
   measure saturates in the range where the hypothesis is decided, so a field
   gap fraction near zero will not single out one density.
 
+## Leaf study: which leaf sides each view set sees
+
+Run `a66e50cc956c` (commit `1884c94`), 30 trees per density, same three view
+sets as milestone 1. A leaf side counts as seen when some camera of the set has
+a free view of at least half of it at the stated resolution or better (see
+[HYPOTHESES.md](HYPOTHESES.md), addendum). Share of leaves, in %, with the
+**upper side / underside** seen at 0.5 px/mm or better:
+
+| Leaf density [m2/m3] | Trunk gap % | Aerial + exterior | Under-canopy alone | All three |
+|---|---|---|---|---|
+| 1 | 26.8 | 50.3 / 62.6 | 4.8 / 74.3 | 51.9 / 92.1 |
+| 2 | 9.0 | 32.1 / 39.9 | 2.9 / 50.2 | 33.9 / 71.8 |
+| 3 | 3.1 | 22.4 / 27.1 | 1.9 / 30.4 | 23.7 / 49.8 |
+| 4 | 0.9 | 16.7 / 20.4 | 1.3 / 19.2 | 17.7 / 35.5 |
+| 6 | 0.1 | 11.1 / 13.4 | 0.8 / 10.0 | 11.7 / 21.4 |
+| 8 | 0.0 | 8.3 / 10.0 | 0.6 / 6.5 | 8.7 / 15.2 |
+
+The 95 % intervals are below 1 point everywhere; they and the other two
+thresholds (0.25 and 1 px/mm) are in `analysis/tables/leaf_summary.csv`.
+
+![Leaf coverage](analysis/figures/fig_leaf_coverage.png)
+
+What the simulator shows, and what it does not:
+
+- Under-canopy views roughly double the share of undersides seen at 0.5 px/mm
+  up to density 4, and add almost nothing to upper sides, because they look
+  straight up.
+- At 1 px/mm nearly all undersides that are seen are seen from below: the
+  camera is the closest one to the foliage.
+- From density 3 upwards most leaves are seen by nobody, on either side.
+- Which density matches a real lemon tree is unknown until the gap fraction is
+  measured in the orchard.
+- Aerial views score close to zero from 0.5 px/mm upwards only because they
+  use the same small camera from 10 m. A drone with a longer lens or a lower
+  flight would do better; this is a property of the configuration, not of
+  drones.
+- The view sets have different sizes (5, 8 and 20 images).
+- Seen is not detected. No claim is made about any disease.
+
 ## Visibility criterion
 
 A fruit counts as visible from a camera when all of these hold:
@@ -124,6 +172,9 @@ placeholders, not measurements; none has been calibrated against a real tree.
 
 | Assumption | Parameter (default) |
 |---|---|
+| A leaf's upper side is the one whose normal points above the horizontal. Leaf orientation is uniformly random, so many leaves are steep | none (follows from the leaf model) |
+| A leaf side is observed when half of a 3 x 3 grid of its points is unoccluded and in the image | `leaves.n_side` (3), `leaves.min_visible_frac` (0.5) |
+| Usable detail is set by image sampling along the leaf's most foreshortened direction; blur, exposure and focus are ignored | `leaves.min_px_per_mm` (0.25, 0.5, 1.0) |
 | The trunk is a vertical cylinder that stops at the crown skirt | `trunk_height` (0.5 m), `trunk_radius` (0.08 m) |
 | Wood inside the crown is a few straight tapered limbs: main branches from the trunk top to the shell boundary, each with secondary limbs. No twigs | `n_main_branches` (4), `n_sub_branches` (3), `branch_radius` (0.035 m) |
 | The crown is an ellipsoid, circular in plan | `crown_radius` (1.8 m), `tree_height` (3.5 m) |
