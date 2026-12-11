@@ -35,11 +35,12 @@ from .camera import (
     trunk_upward_views,
     undercanopy_views,
 )
+from .leaves import LeafParams, best_resolution, coverage
 from .tree import Tree, TreeParams, generate_tree
 from .visibility import Scene, VisibilityParams, gap_fraction, visible_from_any, visible_fruits
 
 SINGLE_KEYS = {"seed", "tree", "camera", "visibility"}
-SWEEP_KEYS = {"seeds", "tree", "camera", "views", "gap_fraction", "visibility", "sweep"}
+SWEEP_KEYS = {"seeds", "tree", "camera", "views", "gap_fraction", "visibility", "leaves", "sweep"}
 VIEW_SETS = ("aerial", "exterior", "undercanopy")
 
 
@@ -120,7 +121,9 @@ def evaluate_view_sets(tree: Tree, cfg: dict) -> dict:
 
     outside, everything = seen["aerial+exterior"], seen["all"]
     n = len(everything)
+    leaves = _leaf_results(scene, sets, cfg["leaves"]) if "leaves" in cfg else None
     return {
+        **({"leaves": leaves} if leaves is not None else {}),
         "n_leaves": int(len(tree.leaf_centres)),
         "n_views": {name: len(cams) for name, cams in sets.items()},
         "sets": {name: _count(tree, mask) for name, mask in seen.items()},
@@ -128,6 +131,24 @@ def evaluate_view_sets(tree: Tree, cfg: dict) -> dict:
         "undercanopy_gain_pp": float(100 * (everything.sum() - outside.sum()) / n) if n else None,
         "trunk_gap_fraction": float(np.mean(gaps)),
         "trunk_gap_fraction_per_view": [float(g) for g in gaps],
+    }
+
+
+def _leaf_results(scene: Scene, sets: dict[str, list[Camera]], leaf_cfg: dict) -> dict:
+    """Leaf sides seen by each view set and by their unions, per resolution threshold."""
+    leaf_cfg = dict(leaf_cfg)
+    thresholds = [float(t) for t in leaf_cfg.pop("min_px_per_mm")]
+    params = LeafParams(**leaf_cfg)
+    best = {name: best_resolution(scene, cams, params, floor=min(thresholds))
+            for name, cams in sets.items()}
+    best["aerial+exterior"] = np.maximum(best["aerial"], best["exterior"])
+    best["all"] = np.maximum(best["aerial+exterior"], best["undercanopy"])
+    tree = scene.tree
+    return {
+        "n_interior": int(tree.leaf_is_interior.sum()),
+        "params": params.describe(),
+        "sets": {name: {f"{t:g}": coverage(tree, b, t) for t in thresholds}
+                 for name, b in best.items()},
     }
 
 
@@ -188,7 +209,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     points, seeds = sweep_points(cfg), seeds_of(cfg)
-    static = {k: cfg.get(k, {}) for k in ("camera", "views", "gap_fraction", "visibility")}
+    static = {k: cfg.get(k, {}) for k in ("camera", "views", "gap_fraction", "visibility", "leaves") if k in cfg or k != "leaves"}
     start = time.time()
     with out.open("a", encoding="utf-8") as fh:
         for i, point in enumerate(points):

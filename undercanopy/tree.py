@@ -82,6 +82,7 @@ class Tree:
     branches: np.ndarray  # (B, 8): start xyz, end xyz, start radius, end radius
     fruit_centres: np.ndarray  # (F, 3)
     fruit_s: np.ndarray  # (F,) normalised radius of each fruit
+    leaf_axes: np.ndarray  # (L, 3, 3): in-plane u, in-plane v, normal of each leaf
 
     @property
     def fruit_radius(self) -> float:
@@ -90,6 +91,22 @@ class Tree:
     @property
     def fruit_is_interior(self) -> np.ndarray:
         return self.fruit_s < self.params.shell_inner
+
+    @property
+    def leaf_upper_normals(self) -> np.ndarray:
+        """Normal of the upper side of each leaf: the one with a positive z component."""
+        n = self.leaf_axes[:, 2]
+        return np.where(n[:, 2:3] < 0, -n, n)
+
+    @property
+    def leaf_s(self) -> np.ndarray:
+        """Normalised crown radius of each leaf centre."""
+        rel = (self.leaf_centres - self.params.crown_centre) / self.params.crown_semi_axes
+        return np.linalg.norm(rel, axis=1)
+
+    @property
+    def leaf_is_interior(self) -> np.ndarray:
+        return self.leaf_s < self.params.shell_inner
 
     def describe(self) -> dict:
         return {"seed": self.seed, **asdict(self.params)}
@@ -239,7 +256,7 @@ def _leaf_quads(rng: np.random.Generator, centres: np.ndarray, size: float):
     """One square per centre, with a uniformly random orientation."""
     n = len(centres)
     if n == 0:
-        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), np.zeros((0, 3, 3))
     normal = _unit_vectors(rng, n)
     # Any vector not parallel to the normal gives an in-plane axis; a random one
     # also randomises the rotation of the square about its normal.
@@ -254,7 +271,7 @@ def _leaf_quads(rng: np.random.Generator, centres: np.ndarray, size: float):
     )  # (n, 4, 3)
     base = 4 * np.arange(n)[:, None]
     tris = np.concatenate([base + [0, 1, 2], base + [0, 2, 3]])
-    return corners.reshape(-1, 3), tris
+    return corners.reshape(-1, 3), tris, np.stack([u, v, normal], axis=1)
 
 
 def _merge(parts):
@@ -325,11 +342,14 @@ def generate_tree(params: TreeParams | None = None, seed: int = 0) -> Tree:
     branches = _sample_branches(branch_rng, params)
     parts = [cylinder_mesh(params.trunk_radius, params.trunk_height)]
     parts += [frustum_mesh(b[:3], b[3:6], b[6], b[7]) for b in branches]
-    parts.append(_leaf_quads(leaf_rng, leaf_centres, params.leaf_size))
+    leaf_verts, leaf_tris, leaf_axes = _leaf_quads(leaf_rng, leaf_centres, params.leaf_size)
+    parts.append((leaf_verts, leaf_tris))
     if params.opaque_shell:
         sv, st = uv_sphere_mesh(n_lat=24, n_lon=48)
         parts.append((params.crown_centre + sv * params.crown_semi_axes, st))
     vertices, triangles = _merge(parts)
 
     fruit_centres, fruit_s = _sample_fruit(fruit_rng, params, branches)
-    return Tree(params, seed, vertices, triangles, leaf_centres, branches, fruit_centres, fruit_s)
+    return Tree(
+        params, seed, vertices, triangles, leaf_centres, branches, fruit_centres, fruit_s, leaf_axes
+    )
