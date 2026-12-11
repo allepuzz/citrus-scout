@@ -46,6 +46,10 @@ uv run python -m undercanopy.run configs/leaf_sweep.yaml --out results/leaf_swee
 
 # Leaf study figure and table, from the latest run in that file
 uv run python analysis/fig_leaves.py
+
+# Same study with dome crowns (about 9 min), and the comparison of shapes
+uv run python -m undercanopy.run configs/leaf_shape_sweep.yaml --out results/leaf_shape_sweep.jsonl
+uv run python analysis/fig_shapes.py
 ```
 
 Every run takes a seed and a YAML config, and appends one JSON line holding the
@@ -153,6 +157,28 @@ What the simulator shows, and what it does not:
 - The view sets have different sizes (5, 8 and 20 images).
 - Seen is not detected. No claim is made about any disease.
 
+### Does the crown shape matter?
+
+Run `108430067957` (commit `e43ce55`) repeats the leaf study with a dome crown:
+flat base at skirt height under `z = H (1 - r^2/R^2)^k`, with `k = 0.5` (half
+an ellipsoid, same volume as the default crown) and `k = 1` (paraboloid).
+Points gained in undersides seen at 0.5 px/mm when under-canopy views are added
+to aerial and exterior ones:
+
+| Leaf density [m2/m3] | Full ellipsoid | Dome, k = 0.5 | Dome, k = 1 |
+|---|---|---|---|
+| 1 | 29.5 | 25.6 | 24.9 |
+| 2 | 31.9 | 27.6 | 26.7 |
+| 3 | 22.7 | 20.5 | 21.0 |
+| 4 | 15.1 | 14.0 | 15.1 |
+| 6 | 8.0 | 6.9 | 8.1 |
+
+Intervals are at most 0.4 points. The dome lowers the gain by about 4 points in
+open crowns and by about 1 point or less from density 3 upwards. The picture is
+the same for the three shapes. Full table: `analysis/tables/leaf_shapes.csv`.
+
+![Crown shapes](analysis/figures/fig_leaf_shapes.png)
+
 ## Visibility criterion
 
 A fruit counts as visible from a camera when all of these hold:
@@ -172,6 +198,7 @@ placeholders, not measurements; none has been calibrated against a real tree.
 
 | Assumption | Parameter (default) |
 |---|---|
+| The crown is a full ellipsoid, or a dome with a flat base at skirt height. In the dome the leaf shell covers top and sides only; the base is open to the interior | `crown_shape` (ellipsoid), `crown_exponent` (0.5) |
 | A leaf's upper side is the one whose normal points above the horizontal. Leaf orientation is uniformly random, so many leaves are steep | none (follows from the leaf model) |
 | A leaf side is observed when half of a 3 x 3 grid of its points is unoccluded and in the image | `leaves.n_side` (3), `leaves.min_visible_frac` (0.5) |
 | Usable detail is set by image sampling along the leaf's most foreshortened direction; blur, exposure and focus are ignored | `leaves.min_px_per_mm` (0.25, 0.5, 1.0) |
