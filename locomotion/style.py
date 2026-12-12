@@ -27,6 +27,12 @@ STYLES = {
         "trail": LINE,
         "photo_done": LINE,
         "photo_pending": (0.35, 0.34, 0.33),
+        "leaf_outside": (0.42, 0.41, 0.40),  # underside seen from outside the crown
+        "leaf_hidden": (0.21, 0.205, 0.20),  # underside seen by nobody yet
+        "leaf_found": LINE,  # underside found by the robot's photographs
+        "fruit_outside": (0.62, 0.61, 0.59),  # seen from outside the crown
+        "fruit_hidden": (0.36, 0.35, 0.34),  # seen by nobody yet
+        "fruit_found": (1.0, 0.84, 0.0),  # found by the robot's photographs
         "robot": (LINE, LINE),  # (bodies, slim parts)
         "leaves": ((0.30, 0.295, 0.285), (0.40, 0.39, 0.38), (0.50, 0.49, 0.47)),
         "terrain": (0.27, 0.265, 0.255),
@@ -70,7 +76,8 @@ def apply_style(model: mujoco.MjModel, name: str) -> dict:
     for g in range(model.ngeom):
         rgb = model.geom_rgba[g, :3].copy()
         geom_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or ""
-        if _is_yellow(rgb):
+        # Fruit on the tree keeps its colour; lemons fallen on the ground are just clutter.
+        if _is_yellow(rgb) and (geom_name.startswith("fruit") or "other" not in style):
             new = LEMON
         elif geom_name.startswith("photo"):
             new = style["photo_pending"]

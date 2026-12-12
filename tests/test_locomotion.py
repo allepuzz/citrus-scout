@@ -319,3 +319,35 @@ def test_the_monitor_catches_a_joint_without_a_motor():
     assert structure_problems(model) == []
     model.actuator_trnid[0, 0] = model.actuator_trnid[1, 0]  # wheel fl loses its motor
     assert any("wheel_fl" in p for p in structure_problems(model))
+
+
+# -------------------------------------------------------------------- photos
+
+
+def test_photos_light_up_only_hidden_leaves_and_never_twice():
+    from locomotion.photos import LeafPlan, Reveal
+    from locomotion.scenery import tree_scenery
+    from undercanopy.tree import TreeParams, generate_tree
+
+    tree = generate_tree(TreeParams(crown_radius=1.8, leaf_area_density=1.0), seed=0)
+    points = np.array([[0.6, 0.0], [-0.6, 0.6]])
+    plan = LeafPlan(tree, points)
+    # Every leaf is in exactly one set, and no set is a single flat leaf.
+    assert sorted(np.concatenate(plan.groups).tolist()) == list(range(len(tree.leaf_centres)))
+    assert plan.sizes.min() >= 2
+    assert all(not pts for pts, out in zip(plan.points, plan.outside) if out)
+
+    model, data = build(RoverParams(), FLAT, START, 0.0,
+                        scenery=tree_scenery(tree, points, None, plan.groups))
+    reveal = Reveal(tree, plan, {})
+    reveal.update(model, data, [])
+    assert reveal.counts["leaves_found_pct"] == 0 and reveal.counts["leaves_outside_pct"] > 0
+    stops = [{"point": 0, "reached": True}]
+    reveal.update(model, data, stops)
+    first = reveal.counts["leaves_found_pct"]
+    assert first > 0 and reveal.flashing(data)
+    reveal.update(model, data, stops)  # the same stop again changes nothing
+    assert reveal.counts["leaves_found_pct"] == first and reveal.n_photos == 1
+    stops.append({"point": 1, "reached": False})  # a point never reached takes no photo
+    reveal.update(model, data, stops)
+    assert reveal.counts["leaves_found_pct"] == first
