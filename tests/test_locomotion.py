@@ -283,3 +283,39 @@ def test_steered_rover_reaches_the_points_on_flat_ground():
     points = np.array([[0.6, -1.2], [-0.6, -1.2], [-0.6, 0.6]])
     result = simulate(SteerRoverParams(), None, FLAT, points)
     assert result["n_reached"] == 3 and not result["tipped_over"]
+
+
+# ------------------------------------------------------------------ validity
+
+
+def test_a_flat_run_passes_every_validity_check():
+    from locomotion.models import SteerRoverParams
+
+    points = np.array([[0.6, -1.2], [-0.6, -1.2]])
+    for robot in (RoverParams(), SteerRoverParams(), HexapodParams()):
+        validity = simulate(robot, None, FLAT, points)["validity"]
+        assert validity["valid"], (robot.kind, validity["checks"])
+        assert 0 < validity["peak_torque_frac"] <= 1.0
+
+
+def test_the_monitor_catches_a_push_and_free_energy():
+    from locomotion.validity import ValidityMonitor
+
+    robot = RoverParams()
+    model, data = build(robot, FLAT, START, 0.0)
+    monitor = ValidityMonitor(model, data, robot)
+    data.xfrc_applied[_chassis(model), 2] = 300.0  # an invisible hand lifts the rover
+    for _ in range(200):
+        mujoco.mj_step(model, data)
+        monitor.step(data)
+    checks = monitor.report()["checks"]
+    assert not checks["no_external_force"] and not checks["energy_balance"]
+
+
+def test_the_monitor_catches_a_joint_without_a_motor():
+    from locomotion.validity import structure_problems
+
+    model, _ = build(RoverParams(), FLAT, START, 0.0)
+    assert structure_problems(model) == []
+    model.actuator_trnid[0, 0] = model.actuator_trnid[1, 0]  # wheel fl loses its motor
+    assert any("wheel_fl" in p for p in structure_problems(model))
