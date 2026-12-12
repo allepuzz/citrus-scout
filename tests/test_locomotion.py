@@ -83,7 +83,7 @@ def test_route_visits_every_point_once():
 
 
 def test_flat_terrain_ignores_the_seed():
-    assert sample_terrain(TerrainParams(), 1) == sample_terrain(TerrainParams(), 2)
+    assert sample_terrain(TerrainParams(), 1).describe() == sample_terrain(TerrainParams(), 2).describe()
 
 
 @pytest.mark.parametrize("robot", [RoverParams(), HexapodParams()])
@@ -130,3 +130,67 @@ def test_upward_camera_looks_up():
     cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "up")
     # A MuJoCo camera looks along -z of its own frame.
     assert -data.cam_xmat[cam].reshape(3, 3)[:, 2] == pytest.approx([0, 0, 1], abs=1e-9)
+
+
+# ----------------------------------------------------------------------- orchard ground
+
+ORCHARD = TerrainParams(kind="orchard")
+
+
+def test_orchard_ground_is_reproducible_and_differs_between_seeds():
+    a, b, c = (sample_terrain(ORCHARD, s) for s in (5, 5, 6))
+    assert np.array_equal(a.grid, b.grid) and np.array_equal(a.stones, b.stones)
+    assert not np.array_equal(a.grid, c.grid)
+    assert a.grid.min() == 0.0
+
+
+def test_orchard_clutter_respects_the_configured_ranges():
+    for seed in range(8):
+        t = sample_terrain(ORCHARD, seed)
+        p = t.params
+        assert p.n_stones[0] <= len(t.stones) <= p.n_stones[1]
+        assert p.n_hoses[0] <= len(t.hoses) <= p.n_hoses[1]
+        for xy in (t.stones[:, :2], t.lemons):
+            assert (np.linalg.norm(xy - np.array(p.start_xy), axis=1) > p.start_clear).all()
+            assert (np.linalg.norm(xy, axis=1) < p.clutter_radius).all()
+
+
+def test_orchard_height_lookup_matches_the_simulated_ground():
+    terrain = sample_terrain(ORCHARD, 2)
+    model, data = build(RoverParams(), terrain, START, 0.0)
+    mujoco.mj_forward(model, data)
+    ground = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "ground")
+    geom = np.zeros(1, dtype=np.int32)
+    group = np.zeros(6, dtype=np.uint8)
+    for x, y in [(2.9, 2.9), (-2.7, 1.1), (3.1, -3.0)]:  # corners, away from clutter
+        dist = mujoco.mj_ray(model, data, np.array([x, y, 3.0]), np.array([0, 0, -1.0]), None, 1, -1, geom)
+        if geom[0] == ground:
+            assert 3.0 - dist == pytest.approx(float(terrain.height(x, y)), abs=0.004)
+
+
+def test_planner_goes_round_stones_and_reports_blocked_goals():
+    from locomotion.planner import GridMap
+
+    terrain = sample_terrain(ORCHARD, 0)
+    robot = RoverParams()
+    grid = GridMap(terrain, robot)
+    stone = terrain.stones[0]
+    assert grid.plan(np.array(START), stone[:2]) is None  # a goal on a stone is blocked
+    assert grid.plan(np.array(START), np.zeros(2)) is None  # so is the trunk
+    path = grid.plan(np.array(START), np.array([0.0, 2.4]))  # the far side of the tree
+    assert path is not None and np.allclose(path[-1], [0.0, 2.4])
+    pts = [np.array(START)] + path
+    for a, b in zip(pts, pts[1:]):
+        for t in np.linspace(0, 1, 50):
+            q = a + t * (b - a)
+            assert np.linalg.norm(q) >= terrain.params.trunk_radius + robot.half_width
+            d = np.linalg.norm(terrain.stones[:, :2] - q, axis=1) - terrain.stones[:, 2:4].max(axis=1)
+            assert (d >= grid.params.stone_clearance - grid.params.cell).all()
+
+
+def test_loose_lemons_do_not_shift_the_robot_joints():
+    terrain = sample_terrain(ORCHARD, 1)
+    robot = HexapodParams()
+    model, data = build(robot, terrain, START, 0.0)
+    assert model.nq == 7 + 18 + 7 * len(terrain.lemons)
+    assert np.allclose(data.qpos[7:25], leg_ik(robot, robot.neutral_feet).ravel())

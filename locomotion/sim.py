@@ -9,6 +9,7 @@ import numpy as np
 
 from .control import HexapodController, NavParams, RoverController, navigate
 from .models import Terrain, build
+from .planner import GridMap, PlannerParams
 
 
 @dataclass(frozen=True)
@@ -88,15 +89,21 @@ def _pose(data: mujoco.MjData, chassis: int):
 
 def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
              task: TaskParams | None = None, nav: NavParams | None = None,
-             on_frame=None, scenery=None) -> dict:
+             on_frame=None, scenery=None, planner: PlannerParams | None = None,
+             build_options: dict | None = None) -> dict:
     """Drive the route and return the metrics of HYPOTHESES.md (addendum of 2026-12-12).
 
     ``on_frame(model, data, stops)`` is called after every control step, for
     rendering; ``stops`` is the list of photo stops so far. ``scenery`` is
     passed to ``build`` and does not change the physics.
+
+    On orchard ground each leg is planned with A* from where the robot actually
+    is (``planner``); a point with no path to it is recorded as blocked. On the
+    other terrains legs are straight, with a detour around the trunk.
     """
     task, nav = task or TaskParams(), nav or NavParams()
-    model, data = build(robot, terrain, task.start_xy, task.start_yaw, task.timestep, scenery)
+    model, data = build(robot, terrain, task.start_xy, task.start_yaw, task.timestep, scenery,
+                        **(build_options or {}))
     if robot.kind == "rover":
         controller = RoverController(robot, controller_params)
     else:
@@ -105,7 +112,9 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     act_dof = model.jnt_dofadr[model.actuator_trnid[:, 0]]
     substeps = int(round(task.control_dt / task.timestep))
     clearance = terrain.params.trunk_radius + robot.half_width + task.trunk_margin
-    route = plan_route(points, np.array(task.start_xy), clearance)
+    orchard = terrain.params.kind == "orchard"
+    grid = GridMap(terrain, robot, planner) if orchard else None
+    order = order_points(points, np.array(task.start_xy))
 
     state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
     stops: list[dict] = []
@@ -135,21 +144,34 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     t0, hold_yaw = data.time, yaw
     state.update(energy=0.0, distance=0.0)
 
-    moving_omega = []
-    for target, photo in route:
+    moving_omega, n_waypoints = [], 0
+    here = np.array(task.start_xy, dtype=float)  # last planned position, for the straight legs
+    for photo in order:
         if state["tipped"]:
             break
-        tol = task.reach_tolerance if photo >= 0 else task.via_tolerance
-        t_start, reached = data.time, False
-        while data.time - t_start < task.point_timeout and not state["tipped"]:
-            if np.linalg.norm(target - xy) <= tol:
-                reached = True
-                break
-            xy, yaw, tilt, _ = advance(navigate(controller, nav, xy, yaw, target, hold_yaw),
-                                       moving_omega)
-        if photo < 0:
+        goal = points[photo]
+        if orchard:
+            path = grid.plan(xy, goal)
+        else:
+            path = detour(here, goal, clearance) + [goal]
+            here = goal
+        if path is None:
+            stops.append({"point": int(photo), "reached": False, "blocked": True, "travel_time": 0.0})
             continue
-        stop = {"point": photo, "reached": reached, "travel_time": data.time - t_start}
+        n_waypoints += len(path)
+        t_start, reached, k = data.time, False, 0
+        while data.time - t_start < task.point_timeout and not state["tipped"]:
+            last = k == len(path) - 1
+            if np.linalg.norm(path[k] - xy) <= (task.reach_tolerance if last else task.via_tolerance):
+                if last:
+                    reached = True
+                    break
+                k += 1
+                continue
+            xy, yaw, tilt, _ = advance(navigate(controller, nav, xy, yaw, path[k], hold_yaw),
+                                       moving_omega)
+        stop = {"point": int(photo), "reached": reached, "blocked": False,
+                "travel_time": data.time - t_start}
         if reached:
             for _ in range(int(round(task.settle_time / task.control_dt))):
                 xy, yaw, tilt, _ = advance(zero)
@@ -157,7 +179,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
             xy, yaw = window[-1][0], window[-1][1]
             stop.update(peak_omega_deg_s=max(w[3] for w in window),
                         tilt_deg=float(np.mean([w[2] for w in window])),
-                        error_m=float(np.linalg.norm(target - xy)))
+                        error_m=float(np.linalg.norm(goal - xy)))
         stops.append(stop)
 
     done = [s for s in stops if s["reached"]]
@@ -165,6 +187,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     return {
         "n_points": n,
         "n_reached": len(done),
+        "n_blocked": sum(s["blocked"] for s in stops),
         "reached_frac": len(done) / n,
         "tipped_over": state["tipped"],
         "route_time_s": float(data.time - t0),
@@ -176,6 +199,6 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         "shutter_peak_omega_deg_s_max": float(np.max([s["peak_omega_deg_s"] for s in done])) if done else None,
         "shutter_tilt_deg_mean": float(np.mean([s["tilt_deg"] for s in done])) if done else None,
         "shutter_tilt_deg_max": float(np.max([s["tilt_deg"] for s in done])) if done else None,
-        "n_waypoints": len(route),
+        "n_waypoints": n_waypoints,
         "stops": stops,
     }
