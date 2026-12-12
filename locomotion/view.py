@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> None:
                            scenery=scenery, planner=planner,
                            build_options={"look": STYLES[args.style]["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
+        failed = [name for name, ok in results["validity"]["checks"].items() if not ok]
+        print("validity: " + ("all checks passed" if not failed else "FAILED " + ", ".join(failed)))
         while state["viewer"].is_running():
             time.sleep(0.05)
     except Closed:

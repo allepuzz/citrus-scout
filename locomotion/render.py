@@ -188,6 +188,8 @@ def main(argv: list[str] | None = None) -> None:
         results = simulate(robot, controller, terrain, points, task, nav, on_frame=on_frame,
                            scenery=scenery, planner=planner, build_options={"look": style["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
+        failed = [name for name, ok in results["validity"]["checks"].items() if not ok]
+        print("validity: " + ("all checks passed" if not failed else "FAILED " + ", ".join(failed)))
     except Done:
         pass
     if as_gif:

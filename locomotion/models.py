@@ -24,6 +24,7 @@ class TerrainParams:
     kind: str = "flat"  # "flat", "ridged", "hose" or "orchard"
     half_extent: float = 3.5  # the ground is a square of this half side [m]
     friction: float = 1.0  # sliding friction coefficient of every contact
+    contact_time: float = 0.01  # how fast a contact stiffens [s]; MuJoCo's default 0.02 let feet sink over 1 cm
     trunk_radius: float = 0.08
     trunk_height: float = 0.5
     # ridged: parallel sinusoidal ridges
@@ -677,6 +678,7 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     make = _hexapod_xml if robot.kind == "hexapod" else _rover_xml
     body, actuators, extra = make(robot, start, yaw)
     mu = terrain.params.friction
+    solref = terrain.params.contact_time
     extra_asset, extra_world = scenery or ("", "")
     if look["wire_terrain"]:
         # Draw a coarse mesh of the ground and hide the real one (group 3 is not rendered).
@@ -689,10 +691,10 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
   <option timestep="{timestep}" integrator="implicitfast"/>
   <default>
     <default class="world">
-      <geom contype="0" conaffinity="1" friction="{mu} 0.005 0.0001" rgba="0.55 0.45 0.35 1"/>
+      <geom contype="0" conaffinity="1" friction="{mu} 0.005 0.0001" solref="{solref} 1" rgba="0.55 0.45 0.35 1"/>
     </default>
     <default class="robot">
-      <geom contype="3" conaffinity="0" friction="{mu} 0.005 0.0001"/>
+      <geom contype="3" conaffinity="0" friction="{mu} 0.005 0.0001" solref="{solref} 1"/>
     </default>
   </default>
   <visual>

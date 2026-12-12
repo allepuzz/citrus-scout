@@ -84,6 +84,7 @@ class ValidityMonitor:
         self.worst_energy_excess = 0.0
         self.peak_torque_frac = 0.0
         self.peak_speed_frac = 0.0
+        self.peak_driven_speed_frac = 0.0  # the same, counting only motors that are pushing
         self.peak_penetration = 0.0
         self.external = False
         self.saturated_steps = 0
@@ -101,6 +102,11 @@ class ValidityMonitor:
         self.peak_torque_frac = max(self.peak_torque_frac, torque_frac)
         self.saturated_steps += torque_frac > 0.999
         self.peak_speed_frac = max(self.peak_speed_frac, float(np.abs(speed / self.speed_limit).max()))
+        pushing = force * speed > 0
+        if pushing.any():
+            self.peak_driven_speed_frac = max(
+                self.peak_driven_speed_frac,
+                float(np.abs(speed / self.speed_limit)[pushing].max()))
         if data.ncon:
             geoms = data.contact.geom[: data.ncon]
             ground = self.robot_geom[geoms[:, 0]] != self.robot_geom[geoms[:, 1]]
@@ -128,6 +134,7 @@ class ValidityMonitor:
             "peak_torque_frac": self.peak_torque_frac,
             "torque_saturated_time_frac": self.saturated_steps / max(self.steps, 1),
             "peak_speed_frac": self.peak_speed_frac,
+            "peak_driven_speed_frac": self.peak_driven_speed_frac,
             "peak_penetration_m": self.peak_penetration,
             "actuator_work_J": self.work,
             "structure_problems": self.structure,
