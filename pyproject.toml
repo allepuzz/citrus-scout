@@ -63,6 +63,8 @@ packages = ["src/citrus_scout"]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# undercanopy/ is a separate uv project with its own dependencies and tests
+extend-exclude = ["undercanopy"]
 
 [tool.ruff.lint]
 select = [
