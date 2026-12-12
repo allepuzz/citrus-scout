@@ -326,15 +326,64 @@ class RoverParams:
         return self.track / 2 + self.wheel_half_width
 
     @property
+    def steered(self) -> bool:
+        return False
+
+    @property
+    def wheel_xy(self) -> np.ndarray:
+        """(4, 2) wheel centres in the chassis frame, in actuator order: fl, rl, fr, rr."""
+        x, y = self.wheelbase / 2, self.track / 2
+        return np.array([[x, y], [-x, y], [x, -y], [-x, -y]])
+
+    @property
+    def extra_parts_mass(self) -> float:
+        return 0.0
+
+    @property
     def frame_mass(self) -> float:
         parts = (self.battery_mass + self.electronics_mass + self.camera_mass + 4 * self.motor_mass
-                 + 2 * self.rocker_mass + 4 * (self.tyre_mass + self.hub_mass))
+                 + 2 * self.rocker_mass + 4 * (self.tyre_mass + self.hub_mass)
+                 + self.extra_parts_mass)
         if parts >= self.total_mass:
             raise ValueError("the rover's parts weigh more than its total mass")
         return self.total_mass - parts
 
     def describe(self) -> dict:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class SteerRoverParams(RoverParams):
+    """The same rover with every wheel steered about its own vertical kingpin.
+
+    Each rocker end reaches out over its wheel and carries a steering servo. A
+    one-sided fork hangs from the servo and holds the wheel, whose drive motor
+    sits in the hub. The kingpin passes through the wheel centre, so a wheel
+    turns on the spot without scrubbing sideways. With four steered wheels the
+    chassis can move in any direction and turn about any point; the price is
+    four more actuators and their mass.
+    """
+
+    total_mass: float = 13.5
+    track: float = 0.48  # wider, so that a wheel turned sideways clears the tub
+    kingpin_height: float = 0.11  # steering servo above the rocker pivot
+    fork_offset: float = 0.045  # fork leg inboard of the wheel centre
+    steer_range: float = 2.2  # either way [rad]; well above 90 degrees, so any heading is reachable
+    steer_mass: float = 0.35  # each steering servo
+    fork_mass: float = 0.15  # each
+    steer_kp: float = 60.0  # position servo gains
+    steer_kv: float = 3.0
+    max_steer_torque: float = 8.0  # N m
+
+    kind: str = field(default="steer_rover", init=False)
+
+    @property
+    def steered(self) -> bool:
+        return True
+
+    @property
+    def extra_parts_mass(self) -> float:
+        return 4 * (self.steer_mass + self.fork_mass)
 
 
 VISUAL = 'contype="0" conaffinity="0"'  # drawn and weighed, but touches nothing
@@ -344,11 +393,12 @@ def _wheel_xml(p: RoverParams, name: str, outward: float) -> str:
     """Tyre (the only part that touches the ground), hub and spokes on the outer face."""
     w, r = p.wheel_half_width, p.wheel_radius
     face = outward * (w - 0.003)
+    hub_mass = p.hub_mass + (p.motor_mass if p.steered else 0.0)  # hub motor
     out = (f'<joint name="wheel_{name}" type="hinge" axis="0 1 0" armature="0.005"/>'
            f'<geom name="tyre_{name}" type="ellipsoid" size="{r} {w} {r}" mass="{p.tyre_mass}" '
            f'class="robot" rgba="0.15 0.15 0.15 1"/>'
            f'<geom type="cylinder" fromto="0 {-w - 0.004} 0 0 {w + 0.004} 0" size="{0.35 * r:.4f}" '
-           f'mass="{p.hub_mass}" {VISUAL} rgba="0.6 0.6 0.6 1"/>')
+           f'mass="{hub_mass}" {VISUAL} rgba="0.6 0.6 0.6 1"/>')
     mid, half = 0.55 * r, 0.25 * r
     for k in range(p.n_spokes):
         a = 2 * np.pi * k / p.n_spokes
@@ -379,7 +429,7 @@ def _rover_xml(p: RoverParams, start: np.ndarray, yaw: float) -> tuple[str, str,
             f'<geom type="box" size="0.02 0.02 0.01" mass="{2 * p.camera_mass / 3:.4f}" {VISUAL} rgba="0 0 0 1"/>'
             f'<camera name="up" pos="0 0 0.012" xyaxes="1 0 0 0 -1 0" fovy="40"/>'
             f'</body>')
-    actuators = ""
+    actuators, steer_actuators = "", ""
     wheel_y = p.track / 2 - pivot_y  # wheel centre outboard of the rocker arm
     for side, sy in (("l", 1.0), ("r", -1.0)):
         body += (f'<body name="rocker_{side}" pos="0 {sy * pivot_y} 0">'
@@ -388,6 +438,16 @@ def _rover_xml(p: RoverParams, start: np.ndarray, yaw: float) -> tuple[str, str,
         for end, sx in (("f", 1.0), ("r", -1.0)):
             name = f"{end}{side}"
             ax, az = sx * p.wheelbase / 2, -p.axle_drop
+            actuators += (f'<velocity name="wheel_{name}" joint="wheel_{name}" kv="{p.wheel_kv}" '
+                          f'ctrlrange="{-p.max_wheel_speed} {p.max_wheel_speed}" '
+                          f'forcerange="{-p.max_wheel_torque} {p.max_wheel_torque}"/>')
+            if p.steered:
+                body += _steered_corner_xml(p, name, ax, sy, wheel_y)
+                steer_actuators += (
+                    f'<position name="steer_{name}" joint="steer_{name}" kp="{p.steer_kp}" '
+                    f'kv="{p.steer_kv}" ctrlrange="{-p.steer_range} {p.steer_range}" '
+                    f'forcerange="{-p.max_steer_torque} {p.max_steer_torque}"/>')
+                continue
             body += (f'<geom type="capsule" fromto="0 0 0 {ax} 0 {az}" size="0.012" '
                      f'mass="{p.rocker_mass / 2}" class="robot"/>'
                      f'<geom name="motor_{name}" type="cylinder" fromto="{ax} {-sy * 0.03} {az} {ax} {sy * 0.02} {az}" '
@@ -396,13 +456,35 @@ def _rover_xml(p: RoverParams, start: np.ndarray, yaw: float) -> tuple[str, str,
                      f'size="0.006" mass="0.0001" {VISUAL}/>'
                      f'<body name="wheel_{name}" pos="{ax} {sy * wheel_y} {az}">'
                      + _wheel_xml(p, name, sy) + '</body>')
-            actuators += (f'<velocity name="wheel_{name}" joint="wheel_{name}" kv="{p.wheel_kv}" '
-                          f'ctrlrange="{-p.max_wheel_speed} {p.max_wheel_speed}" '
-                          f'forcerange="{-p.max_wheel_torque} {p.max_wheel_torque}"/>')
         body += '</body>'
     # The differential: the rockers turn by equal and opposite angles about the chassis.
     extra = '<equality><joint joint1="rocker_l" joint2="rocker_r" polycoef="0 -1 0 0 0"/></equality>'
-    return body + "</body>", actuators, extra
+    return body + "</body>", actuators + steer_actuators, extra
+
+
+def _steered_corner_xml(p: SteerRoverParams, name: str, ax: float, sy: float, wheel_y: float) -> str:
+    """Rocker end, steering servo, fork and wheel of one corner, in the rocker frame."""
+    zt = p.kingpin_height
+    drop = -(zt + p.axle_drop)  # axle below the servo
+    fy = -sy * p.fork_offset  # the fork leg runs down the inboard side of the wheel
+    return (
+        f'<geom type="capsule" fromto="0 0 0 {ax} 0 {zt}" size="0.012" mass="{p.rocker_mass / 4}" '
+        f'class="robot"/>'
+        f'<geom type="capsule" fromto="{ax} 0 {zt} {ax} {sy * wheel_y} {zt}" size="0.012" '
+        f'mass="{p.rocker_mass / 4}" class="robot"/>'
+        f'<body name="steer_{name}" pos="{ax} {sy * wheel_y} {zt}">'
+        f'<joint name="steer_{name}" type="hinge" axis="0 0 1" armature="0.01" damping="0.2" '
+        f'range="{-p.steer_range} {p.steer_range}"/>'
+        f'<geom name="servo_{name}" type="cylinder" fromto="0 0 -0.01 0 0 0.05" size="0.022" '
+        f'mass="{p.steer_mass}" {VISUAL}/>'
+        f'<geom type="capsule" fromto="0 0 -0.015 0 {fy} -0.015" size="0.007" '
+        f'mass="{p.fork_mass / 3:.4f}" {VISUAL}/>'
+        f'<geom type="capsule" fromto="0 {fy} -0.015 0 {fy} {drop}" size="0.007" '
+        f'mass="{2 * p.fork_mass / 3:.4f}" {VISUAL}/>'
+        f'<geom name="axle_{name}" type="cylinder" fromto="0 {fy} {drop} 0 0 {drop}" size="0.006" '
+        f'mass="0.0001" {VISUAL}/>'
+        f'<body name="wheel_{name}" pos="0 0 {drop}">' + _wheel_xml(p, name, sy) + '</body>'
+        f'</body>')
 
 
 # --------------------------------------------------------------------------- hexapod
@@ -547,7 +629,7 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
         dx, dy = np.meshgrid(d, d)
         z0 = float(terrain.height(start_xy[0] + dx, start_xy[1] + dy).max()) + robot.rest_height + 0.01
     start = np.array([start_xy[0], start_xy[1], z0])
-    make = _rover_xml if robot.kind == "rover" else _hexapod_xml
+    make = _hexapod_xml if robot.kind == "hexapod" else _rover_xml
     body, actuators, extra = make(robot, start, yaw)
     mu = terrain.params.friction
     extra_asset, extra_world = scenery or ("", "")

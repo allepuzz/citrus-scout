@@ -32,7 +32,7 @@ from .style import STYLES, apply_style, set_scene_flags
 
 def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_density: float):
     """Everything ``simulate`` needs for one rendered run, scenery included."""
-    robot, controller = make_robot(robot_name, cfg["robots"][robot_name])
+    robot, controller = make_robot(robot_name, cfg["robots"].get(robot_name))  # defaults if not in the config
     terrain = sample_terrain(TerrainParams(**cfg["terrains"][terrain_index]), seed)
     task, nav = TaskParams(**cfg.get("task", {})), NavParams(**cfg.get("nav", {}))
     planner = PlannerParams(**cfg.get("planner", {}))

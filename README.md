@@ -200,6 +200,13 @@ the same for the three shapes. Full table: `analysis/tables/leaf_shapes.csv`.
 > a mass budget. The tables in the two robot sections were produced with the
 > earlier rigid four-wheel rover and will be regenerated once both robot models
 > are settled.
+>
+> **A second rover, `steer_rover`, is modelled but not yet compared.** Every
+> wheel turns about its own vertical kingpin, so the rover moves in any
+> direction and turns on the spot without dragging its wheels. It weighs
+> 13.5 kg against 12 kg: four steering servos and forks more. No result for
+> it is reported here yet. To watch it:
+> `uv run --group locomotion python -m locomotion.view configs/locomotion_orchard.yaml --robot steer_rover --terrain 0 --seed 0`
 
 ## Robot comparison: rover and hexapod on the photo route
 

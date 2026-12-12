@@ -1,6 +1,6 @@
 """Controllers. Both take a velocity command in the chassis frame.
 
-Neither uses terrain feedback: the rover sets wheel speeds, the hexapod plays a
+None uses terrain feedback: the rovers set wheel speeds and angles, the hexapod plays a
 fixed tripod gait through inverse kinematics. Only the go-to-point rule in
 ``navigate`` reads the robot pose, and it reads the simulator's true pose.
 """
@@ -11,7 +11,11 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from .models import HexapodParams, RoverParams, leg_ik
+from .models import HexapodParams, RoverParams, SteerRoverParams, leg_ik
+
+
+def wrap(angle: float) -> float:
+    return float((angle + np.pi) % (2 * np.pi) - np.pi)
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,62 @@ class RoverController:
         return np.array([left, left, right, right])
 
 
+@dataclass(frozen=True)
+class SteerDriveParams:
+    max_speed: float = 0.5  # [m/s]
+    max_yaw_rate: float = 1.0  # [rad/s]
+    max_steer_rate: float = 3.0  # how fast a wheel is asked to turn about its kingpin [rad/s]
+    drive_within: float = 0.35  # a wheel drives only this close to its heading [rad]
+    flip_beyond: float = 1.9  # reverse a wheel rather than turn it further than this [rad]
+
+    def describe(self) -> dict:
+        return asdict(self)
+
+
+class SteerRoverController:
+    """Four independently steered and driven wheels.
+
+    The chassis is a rigid body, so the ground speed it needs at a wheel at
+    (x, y) is (vx - w y, vy + w x). Each wheel is pointed along that vector and
+    spun at its length. Pointing the wheel the opposite way and spinning it
+    backwards is the same motion. A wheel keeps its present sense of rotation
+    until the heading leaves its steering range or asks for a long turn, and
+    only then reverses, so a heading that wobbles does not make it flip back
+    and forth. A wheel does not drive until it is close to its heading, so it
+    never pushes the wrong way.
+    """
+
+    holonomic = True
+
+    def __init__(self, robot: SteerRoverParams, drive: SteerDriveParams | None = None):
+        self.robot, self.drive = robot, drive or SteerDriveParams()
+        self.max_speed, self.max_yaw_rate = self.drive.max_speed, self.drive.max_yaw_rate
+        self.angle = np.zeros(4)  # commanded steering angles
+        self.target = np.zeros(4)
+        self.sign = np.ones(4)
+
+    def step(self, command: np.ndarray, dt: float) -> np.ndarray:
+        """command = (vx, vy, yaw rate). Returns four wheel speeds, then four steering angles."""
+        vx, vy, w = command
+        xy = self.robot.wheel_xy
+        v = np.column_stack([vx - w * xy[:, 1], vy + w * xy[:, 0]])
+        speed = np.linalg.norm(v, axis=1)
+        for i in np.flatnonzero(speed > 1e-3):
+            a = float(np.arctan2(v[i, 1], v[i, 0]))
+            keep = a if self.sign[i] > 0 else wrap(a + np.pi)
+            if (abs(keep) > self.robot.steer_range
+                    or abs(keep - self.angle[i]) > self.drive.flip_beyond):
+                keep, self.sign[i] = wrap(keep + np.pi), -self.sign[i]
+            self.target[i] = keep
+        reach = self.drive.max_steer_rate * dt
+        self.angle += np.clip(self.target - self.angle, -reach, reach)
+        error = np.abs(self.target - self.angle)
+        aligned = np.where(error < self.drive.drive_within, np.cos(error), 0.0)
+        wheel = np.where(speed > 1e-3, self.sign * speed * aligned / self.robot.wheel_radius, 0.0)
+        limit = self.robot.max_wheel_speed
+        return np.concatenate([np.clip(wheel, -limit, limit), self.angle])
+
+
 class HexapodController:
     holonomic = True
 
@@ -96,10 +156,6 @@ class HexapodController:
         self.command += (np.asarray(command) - self.command) * min(1.0, dt / self.gait.command_tau)
         self.phase = (self.phase + dt / self.gait.period) % 1.0
         return leg_ik(self.robot, self.foot_targets()).ravel()
-
-
-def wrap(angle: float) -> float:
-    return float((angle + np.pi) % (2 * np.pi) - np.pi)
 
 
 def navigate(controller, nav: NavParams, xy: np.ndarray, yaw: float, target: np.ndarray,
