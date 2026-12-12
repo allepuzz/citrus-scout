@@ -1,0 +1,53 @@
+# Leaf study with a dome crown: flat base at skirt height, top surface
+# z = H (1 - r^2/R^2)^k. k = 0.5 is half an ellipsoid, k = 1 a paraboloid.
+# Everything else as in configs/leaf_sweep.yaml, whose ellipsoid results are
+# the comparison.
+seeds:
+  start: 0
+  count: 30
+
+tree:
+  crown_shape: dome
+  n_fruits: 150
+  leaf_shell_frac: 0.5
+  fruit_interior_frac: 0.5
+
+camera:
+  hfov_deg: 66.0   # Raspberry Pi Camera Module 3, standard lens
+  width: 4608
+  height: 2592
+
+views:
+  aerial:
+    altitude: 10.0
+    n_oblique: 4
+    oblique_deg: 45.0
+  exterior:
+    standoff: 2.5
+    camera_height: 1.5
+    n_views: 8
+  undercanopy:
+    camera_height: 0.3
+    spacing: 0.6
+    edge_margin: 0.2
+    trunk_clearance: 0.3
+
+gap_fraction:
+  distance: 0.3
+  camera_height: 0.3
+  n_azimuth: 4
+  grid: [96, 54]
+
+visibility:
+  min_diameter_px: 16.0
+  min_visible_frac: 0.3
+  n_samples: 32
+
+leaves:
+  n_side: 3                 # 3 x 3 sample points per leaf
+  min_visible_frac: 0.5
+  min_px_per_mm: [0.25, 0.5, 1.0]   # resolution thresholds reported
+
+sweep:
+  crown_exponent: [0.5, 1.0]
+  leaf_area_density: [1.0, 2.0, 3.0, 4.0, 6.0]   # m^2/m^3
