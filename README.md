@@ -54,11 +54,19 @@ uv run python analysis/fig_shapes.py
 # Robot comparison in MuJoCo (about 12 min), then its table and figure
 uv run --group locomotion python -m locomotion.run configs/locomotion.yaml
 uv run python analysis/fig_locomotion.py
+
+# Full-route video of one run: orbiting view, robot camera inset, trail
+uv run --group locomotion python -m locomotion.render configs/locomotion.yaml     --robot hexapod --terrain 0 --out videos/hexapod_flat.mp4
+
+# The same run in an interactive 3D window (drag to rotate, scroll to zoom)
+uv run --group locomotion python -m locomotion.view configs/locomotion.yaml --robot hexapod --terrain 0
 ```
 
 Every run takes a seed and a YAML config, and appends one JSON line holding the
-resolved config, the seed, the git commit and the results. `results/` is not
-versioned: regenerate it with the commands above.
+resolved config, the seed, the git commit and the results. `results/` and
+`videos/` are not versioned: regenerate them with the commands above. In the
+videos the tree is scenery only: it takes no part in the physics, and a test
+checks that a run gives the same numbers with and without it.
 
 ## Sanity figure
 
