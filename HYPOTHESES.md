@@ -178,3 +178,48 @@ in a fixed order, stopping at each one to take a picture.
 - All numeric values (dimensions, masses, torque and speed limits, ridge
   heights, tolerances, time limits) live in the locomotion config files and in
   the README assumptions table.
+
+---
+
+## Addendum, 2026-12-12 (second): random orchard ground
+
+Written after the first robot comparison (run `f33fab9a9574`) and before any
+run on the terrain described here.
+
+### Why
+
+The author judged the first terrains too tidy: regular ridges and straight
+paths make the outcome obvious. The comparison should say something about the
+real usefulness of ground robots, so each example must be a different,
+cluttered ground on which the robot has to find a hard path.
+
+> Los caminos son muy obvios; la gracia es que se le pongan entornos aleatorios
+> en cada ejemplo y tenga que tomar un camino difícil cada vez.
+
+### What is added
+
+- A fourth terrain kind, **orchard**. Each seed draws: rough soil, and with
+  some probability an irrigation basin ring around the trunk, a raised bed
+  along the row and furrows beside it; stones, fallen branches, drip hoses
+  along the row, and loose lemons that can be pushed.
+- A **path planner**: A* on a grid, with the true map. Stones and the trunk are
+  avoided; rough soil, rings, beds, furrows, hoses, branches and loose fruit
+  have to be crossed. Both robots use the same planner and the same clearance
+  around stones.
+- A photo point is **blocked** when the planner finds no way to it. Blocked
+  points count as not reached and are also reported separately.
+
+### What does not change
+
+Task, metrics, robots, controllers and the meaning of "open loop" are those of
+the first addendum of this date. The first run stays in the README.
+
+### Limits, stated in advance
+
+- The ground is **plausible, not measured**. Every size and probability is the
+  implementer's guess and lives in `configs/locomotion_orchard.yaml`. Until
+  they are measured in an orchard, success rates describe this generator, not
+  a real field.
+- Rigid ground and rigid obstacles. No mud, loose soil, grass or weeds.
+- The planner knows the map exactly. A real robot would have to perceive it.
+- Exploratory: no thresholds, nothing to confirm or refute.
