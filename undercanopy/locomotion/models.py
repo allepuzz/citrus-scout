@@ -210,7 +210,7 @@ def _terrain_xml(terrain: Terrain) -> tuple[str, str]:
               f'size="{p.trunk_radius}"/>')
     for x, y, a, b, c, yaw in terrain.stones:
         z = float(terrain.height(x, y)) + 0.3 * c  # partly buried
-        world += (f'<geom type="ellipsoid" class="world" rgba="0.5 0.5 0.48 1" '
+        world += (f'<geom type="ellipsoid" class="world" rgba="0.3 0.3 0.29 1" '
                   f'pos="{x:.4f} {y:.4f} {z:.4f}" size="{a:.4f} {b:.4f} {c:.4f}" euler="0 0 {yaw:.4f}"/>')
     for x0, y0, x1, y1, r in terrain.branches:
         z0, z1 = (float(terrain.height(x0, y0)) + r, float(terrain.height(x1, y1)) + r)
@@ -438,12 +438,16 @@ def _hexapod_xml(p: HexapodParams, start: np.ndarray, yaw: float) -> tuple[str, 
 
 
 def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002,
-          scenery: tuple[str, str] | None = None):
+          scenery: tuple[str, str] | None = None, look: dict | None = None):
     """Compile robot + terrain. Returns (model, data) with the robot standing at the start.
 
     ``scenery`` is optional (asset xml, worldbody xml) of things to look at that
     take no part in the physics, such as the tree crown (see scenery.py).
+    ``look`` overrides the sky and soil colours (see style.py).
     """
+    look = {"sky1": (0.55, 0.72, 0.95), "sky2": (0.95, 0.97, 1.0),
+            "soil1": (0.55, 0.45, 0.35), "soil2": (0.5, 0.41, 0.32), **(look or {})}
+    col = {k: " ".join(f"{c:.3f}" for c in v) for k, v in look.items()}
     asset, world = _terrain_xml(terrain)
     z0 = float(terrain.height(*start_xy)) + robot.rest_height + 0.01
     if terrain.params.kind == "ridged":
@@ -475,8 +479,8 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     <map znear="0.005"/>
   </visual>
   <asset>
-    <texture type="skybox" builtin="gradient" rgb1="0.55 0.72 0.95" rgb2="0.95 0.97 1" width="256" height="1536"/>
-    <texture name="soil" type="2d" builtin="checker" rgb1="0.55 0.45 0.35" rgb2="0.5 0.41 0.32" width="256" height="256"/>
+    <texture type="skybox" builtin="gradient" rgb1="{col['sky1']}" rgb2="{col['sky2']}" width="256" height="1536"/>
+    <texture name="soil" type="2d" builtin="checker" rgb1="{col['soil1']}" rgb2="{col['soil2']}" width="256" height="256"/>
     <material name="soil" texture="soil" texrepeat="14 14" reflectance="0"/>
     {asset}{extra_asset}
   </asset>

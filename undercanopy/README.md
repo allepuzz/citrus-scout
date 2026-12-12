@@ -132,7 +132,7 @@ Caveats that bear directly on these numbers:
 
 ## Leaf study: which leaf sides each view set sees
 
-Run `a66e50cc956c` (commit `1884c94`), 30 trees per density, same three view
+Run `a66e50cc956c` (commit `fd38842`), 30 trees per density, same three view
 sets as milestone 1. A leaf side counts as seen when some camera of the set has
 a free view of at least half of it at the stated resolution or better (see
 [HYPOTHESES.md](HYPOTHESES.md), addendum). Share of leaves, in %, with the
@@ -171,7 +171,7 @@ What the simulator shows, and what it does not:
 
 ### Does the crown shape matter?
 
-Run `108430067957` (commit `e43ce55`) repeats the leaf study with a dome crown:
+Run `108430067957` (commit `c9a2992`) repeats the leaf study with a dome crown:
 flat base at skirt height under `z = H (1 - r^2/R^2)^k`, with `k = 0.5` (half
 an ellipsoid, same volume as the default crown) and `k = 1` (paraboloid).
 Points gained in undersides seen at 0.5 px/mm when under-canopy views are added
@@ -193,7 +193,7 @@ the same for the three shapes. Full table: `analysis/tables/leaf_shapes.csv`.
 
 ## Robot comparison: rover and hexapod on the photo route
 
-Run `f33fab9a9574` (commit `18a7c1f`). A four-wheel skid-steer rover and an
+Run `f33fab9a9574` (commit `9bccd54`). A four-wheel skid-steer rover and an
 18-DoF hexapod, both 12 kg and both invented for this study, visit the 20
 under-canopy photo points of one tree in MuJoCo and stop at each one. Task,
 metrics and the meaning of "open loop" were fixed beforehand in

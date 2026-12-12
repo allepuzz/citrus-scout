@@ -10,7 +10,7 @@ import numpy as np
 
 from undercanopy.tree import Tree
 
-LEAF_RGB = "0.16 0.45 0.14"
+LEAF_RGBS = ("0.10 0.30 0.09", "0.16 0.45 0.14", "0.26 0.58 0.20")  # three shades, mixed at random
 NO_CONTACT = 'contype="0" conaffinity="0"'
 
 
@@ -19,7 +19,7 @@ def _numbers(array: np.ndarray, fmt: str) -> str:
 
 
 def tree_scenery(tree: Tree, points: np.ndarray, ground_height=None) -> tuple[str, str]:
-    """(asset xml, worldbody xml): leaves as one mesh, branches, fruit, photo markers.
+    """(asset xml, worldbody xml): leaves in three shades, branches, fruit, photo markers.
 
     Leaf quads are written with both windings so they show from above and below.
     ``ground_height(x, y)`` places the photo markers on uneven ground.
@@ -32,12 +32,19 @@ def tree_scenery(tree: Tree, points: np.ndarray, ground_height=None) -> tuple[st
         verts = tree.vertices[-4 * n:] if not p.opaque_shell else None
         if verts is None:
             raise ValueError("scenery needs a tree without the debug shell")
-        base = 4 * np.arange(n)[:, None]
-        front = np.concatenate([base + [0, 1, 2], base + [0, 2, 3]])
-        faces = np.concatenate([front, front[:, ::-1]])
-        asset += (f'<mesh name="leaves" inertia="shell" vertex="{_numbers(verts, ".4f")}" '
-                  f'face="{_numbers(faces, "d")}"/>')
-        world += f'<geom name="leaves" type="mesh" mesh="leaves" {NO_CONTACT} rgba="{LEAF_RGB} 1"/>'
+        shade = np.random.default_rng(tree.seed).integers(len(LEAF_RGBS), size=n)
+        for k, rgb in enumerate(LEAF_RGBS):
+            idx = np.flatnonzero(shade == k)
+            if len(idx) == 0:
+                continue
+            base = 4 * np.arange(len(idx))[:, None]
+            front = np.concatenate([base + [0, 1, 2], base + [0, 2, 3]])
+            faces = np.concatenate([front, front[:, ::-1]])
+            quad = verts.reshape(n, 4, 3)[idx]
+            asset += (f'<mesh name="leaves{k}" inertia="shell" vertex="{_numbers(quad, ".4f")}" '
+                      f'face="{_numbers(faces, "d")}"/>')
+            world += (f'<geom name="leaves{k}" type="mesh" mesh="leaves{k}" {NO_CONTACT} '
+                      f'rgba="{rgb} 1"/>')
     for b in tree.branches:
         world += (f'<geom type="capsule" fromto="{_numbers(b[:6], ".4f")}" size="{(b[6] + b[7]) / 2:.4f}" '
                   f'{NO_CONTACT} rgba="0.4 0.26 0.13 1"/>')
@@ -47,5 +54,5 @@ def tree_scenery(tree: Tree, points: np.ndarray, ground_height=None) -> tuple[st
     for i, (x, y) in enumerate(points):
         z = float(ground_height(x, y)) if ground_height is not None else 0.0
         world += (f'<geom name="photo{i}" type="cylinder" pos="{x:.3f} {y:.3f} {z + 0.003:.4f}" '
-                  f'size="0.06 0.003" {NO_CONTACT} rgba="0.85 0.1 0.1 1"/>')
+                  f'size="0.07 0.003" {NO_CONTACT} rgba="0.85 0.1 0.1 1"/>')
     return asset, world
