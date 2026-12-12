@@ -15,7 +15,8 @@ import time
 import mujoco
 import mujoco.viewer
 
-from .render import mark_photos, setup
+from .render import leaf_geoms, mark_photos, setup
+from .style import STYLES, apply_style
 from .run import load_config
 from .sim import simulate
 
@@ -29,12 +30,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--leaf-density", type=float, default=2.0)
     parser.add_argument("--leaf-alpha", type=float, default=0.45)
+    parser.add_argument("--style", choices=sorted(STYLES), default="nous")
     parser.add_argument("--close-after", type=float, default=None,
                         help="close the window after this many simulated seconds (for testing)")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    robot, controller, terrain, points, task, nav, scenery = setup(
+    robot, controller, terrain, points, task, nav, planner, scenery = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     state = {"viewer": None, "wall": None}
 
@@ -43,8 +45,8 @@ def main(argv: list[str] | None = None) -> None:
 
     def on_frame(model, data, stops):
         if state["viewer"] is None:
-            gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "leaves")
-            model.geom_rgba[gid, 3] = args.leaf_alpha
+            apply_style(model, args.style)
+            model.geom_rgba[leaf_geoms(model), 3] = args.leaf_alpha
             state["viewer"] = mujoco.viewer.launch_passive(model, data)
             cam = state["viewer"].cam
             cam.lookat[:] = [0.0, 0.0, 0.7]
@@ -53,13 +55,14 @@ def main(argv: list[str] | None = None) -> None:
         viewer = state["viewer"]
         if not viewer.is_running() or (args.close_after and data.time > args.close_after):
             raise Closed
-        mark_photos(model, stops)
+        mark_photos(model, stops, STYLES[args.style]["photo_done"])
         viewer.sync()
         time.sleep(max(0.0, state["wall"] + data.time / args.speed - time.time()))
 
     try:
         results = simulate(robot, controller, terrain, points, task, nav, on_frame=on_frame,
-                           scenery=scenery)
+                           scenery=scenery, planner=planner,
+                           build_options={"look": STYLES[args.style]["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
         while state["viewer"].is_running():
             time.sleep(0.05)
