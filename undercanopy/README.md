@@ -7,7 +7,7 @@ side of the leaves. This repository asks, in simulation, how much leaf surface,
 upper side and underside, each platform sees and at what resolution, as a first
 step towards early disease scouting from the ground.
 
-**Status: leaf study done; robot comparison not started.** Procedural tree,
+**Status: leaf study done; first robot comparison (rover and hexapod) done.** Procedural tree,
 pinhole camera, geometric visibility by ray casting, three view sets, sweeps
 over leaf density. The project first asked about fruit counting; the question
 changed on 2026-12-11 and the change is recorded in a dated addendum in
@@ -50,6 +50,10 @@ uv run python analysis/fig_leaves.py
 # Same study with dome crowns (about 9 min), and the comparison of shapes
 uv run python -m undercanopy.run configs/leaf_shape_sweep.yaml --out results/leaf_shape_sweep.jsonl
 uv run python analysis/fig_shapes.py
+
+# Robot comparison in MuJoCo (about 12 min), then its table and figure
+uv run --group locomotion python -m locomotion.run configs/locomotion.yaml
+uv run python analysis/fig_locomotion.py
 ```
 
 Every run takes a seed and a YAML config, and appends one JSON line holding the
@@ -179,6 +183,56 @@ the same for the three shapes. Full table: `analysis/tables/leaf_shapes.csv`.
 
 ![Crown shapes](analysis/figures/fig_leaf_shapes.png)
 
+## Robot comparison: rover and hexapod on the photo route
+
+Run `f33fab9a9574` (commit `18a7c1f`). A four-wheel skid-steer rover and an
+18-DoF hexapod, both 12 kg and both invented for this study, visit the 20
+under-canopy photo points of one tree in MuJoCo and stop at each one. Task,
+metrics and the meaning of "open loop" were fixed beforehand in
+[HYPOTHESES.md](HYPOTHESES.md) (addendum of 2026-12-12). Ten seeds per terrain
+draw the direction and offset of the hose or the ridges; flat ground is one run.
+
+| Terrain | Robot | Points reached % | Route time s | Tilt at shutter deg | Energy J/m |
+|---|---|---|---|---|---|
+| flat | rover | 100 | 87 | 0.0 | 93 |
+| flat | hexapod | 100 | 78 | 0.0 | 339 |
+| hose, 16 mm | rover | 100 ± 0 | 89 ± 2 | 0.0 | 94 ± 3 |
+| hose, 16 mm | hexapod | 100 ± 0 | 78 ± 0 | 0.0 | 340 ± 3 |
+| ridges 5 cm | rover | 100 ± 0 | 101 ± 4 | 6.1 ± 0.4 | 158 ± 8 |
+| ridges 5 cm | hexapod | 100 ± 0 | 93 ± 5 | 1.8 ± 0.3 | 395 ± 12 |
+| ridges 10 cm | rover | 100 ± 0 | 101 ± 5 | 12.6 ± 0.7 | 142 ± 10 |
+| ridges 10 cm | hexapod | 89 ± 13 | 323 ± 181 | 3.8 ± 0.5 | 411 ± 13 |
+| ridges 15 cm | rover | 100 ± 0 | 120 ± 20 | 18.9 ± 1.3 | 171 ± 34 |
+| ridges 15 cm | hexapod | 12 ± 9 | 819 ± 303 | 6.5 ± 1.3 | 384 ± 41 |
+
+All columns, including camera rotation at the shutter and while moving, are in
+`analysis/tables/locomotion_summary.csv`.
+
+![Robot comparison](analysis/figures/fig_locomotion.png)
+
+How to read it:
+
+- The open-loop hexapod fails on tall ridges. Its feet follow a fixed pattern
+  at a fixed height below the body, so on a crest it ends up resting on the
+  middle legs with the others in the air. This is a result about a gait with
+  no contact sensing, not about hexapods.
+- The rover reaches every point but shoots with the camera tilted by the
+  slope it stands on; the hexapod, where it arrives, stays closer to level.
+- On flat ground and over the hose both finish. The hexapod is slightly faster
+  only because it walks sideways without turning while the rover turns on the
+  spot at each point. **Route times follow from the assumed top speeds**
+  (rover 0.5 m/s, hexapod 0.25 m/s) and are not a finding.
+- The hexapod spends about 2.5 to 3.5 times the mechanical energy per metre.
+- "Rotation while moving" includes the rover's commanded turns, so it is not a
+  pure measure of shake.
+- Ridges are regular sinusoids 0.8 m apart, close to twice the hexapod's leg
+  spacing, which is near its worst case. Other spacings are untested.
+- The rover result is sensitive to its geometry: in a trial before this run,
+  with wheelbase 0.36 m and track 0.40 m, it could not skid-turn against the
+  hose and missed one point. The geometry was widened before the comparison.
+- The ground is rigid; the hose is a fixed rigid cylinder. No mud, loose soil
+  or grass. Localisation is perfect.
+
 ## Visibility criterion
 
 A fruit counts as visible from a camera when all of these hold:
@@ -198,6 +252,11 @@ placeholders, not measurements; none has been calibrated against a real tree.
 
 | Assumption | Parameter (default) |
 |---|---|
+| Locomotion: both robots are invented, weigh the same and carry the camera at the same height | `total_mass` (12 kg), `camera_height` (0.30 m) in `configs/locomotion.yaml` |
+| Locomotion: rover is a four-wheel skid-steer with rounded tyres and speed-controlled wheels | `wheel_radius` (0.10 m), `wheelbase` (0.30 m), `track` (0.44 m), `max_wheel_torque` (12 N m), `max_speed` (0.5 m/s) |
+| Locomotion: hexapod has 18 position-controlled joints and plays a fixed tripod gait with no terrain feedback | `coxa`, `femur`, `tibia` (0.06, 0.18, 0.30 m), `max_joint_torque` (25 N m), `period` (0.8 s), `step_height` (0.10 m), `max_speed` (0.25 m/s) |
+| Locomotion: rigid ground with one friction coefficient; ridges are parallel sinusoids; the hose is a fixed rigid cylinder | `friction` (1.0), `ridge_height`, `ridge_wavelength` (0.8 m), `hose_radius` (8 mm) |
+| Locomotion: navigation knows the true pose; a point is reached within a tolerance; the shutter fires after a fixed wait | `reach_tolerance` (0.10 m), `settle_time` (1.0 s), `shutter_window` (0.2 s), `point_timeout` (60 s) |
 | The crown is a full ellipsoid, or a dome with a flat base at skirt height. In the dome the leaf shell covers top and sides only; the base is open to the interior | `crown_shape` (ellipsoid), `crown_exponent` (0.5) |
 | A leaf's upper side is the one whose normal points above the horizontal. Leaf orientation is uniformly random, so many leaves are steep | none (follows from the leaf model) |
 | A leaf side is observed when half of a 3 x 3 grid of its points is unoccluded and in the image | `leaves.n_side` (3), `leaves.min_visible_frac` (0.5) |
