@@ -127,3 +127,54 @@ exists so that they cannot be tuned afterwards.
 - The robot comparison (wheeled, tracked, whegs, hexapod) is done in MuJoCo
   with open-loop control. Its metrics will be fixed in a further dated addendum
   before the first comparison run.
+
+---
+
+## Addendum, 2026-12-12: robot comparison
+
+Written before any locomotion run. Exploratory, like the leaf study: no
+thresholds, nothing to confirm or refute.
+
+### Decisions by the author
+
+- The hexapod is an **invented, orchard-sized machine**, not the author's
+  desktop hexapod (about 30 cm wide, body 6 cm above the ground), which is too
+  small for orchard ground. Its dimensions, mass and motors are assumptions.
+- First pair compared: **four-wheel skid-steer rover** and **18-DoF hexapod**.
+  Tracked and wheg robots follow only if time allows.
+- Terrains: **flat**, **ridged** and **flat with an irrigation hose across**.
+
+### Task
+
+Each robot carries an upward camera 0.30 m above flat ground and visits the
+under-canopy photo points of one tree (the grid of `configs/leaf_sweep.yaml`),
+in a fixed order, stopping at each one to take a picture.
+
+### Metrics, fixed here
+
+1. **Points reached**: share of photo points where the camera came within
+   0.10 m horizontally and the robot was commanded to stop, before a per-point
+   time limit.
+2. **Route time**: simulated time to finish the route, stops included.
+3. **Camera motion at the shutter**: peak angular speed of the camera and tilt
+   of its optical axis from the vertical, during a fixed window after a fixed
+   settling time at each stop. Also the RMS angular speed while moving.
+4. **Energy**: integral of the absolute mechanical power of every actuator,
+   in total and per metre travelled.
+
+### Implementer's choices, fixed here
+
+- Both robots have the **same total mass** and fit under the crown skirt.
+- "Open loop" means the wheels and the gait get **no terrain feedback**: no
+  contact sensing, no body levelling, no learned controller. Navigation to each
+  point uses the simulator's true pose and the same simple go-to-point rule
+  for both robots. Localisation error is not modelled.
+- The ground is rigid. Mud, loose soil, grass and a flexible hose are not
+  modelled; the hose is a fixed rigid cylinder.
+- **Route time depends directly on the top speeds assumed for each robot**, so
+  it must be reported as a consequence of those assumptions, not as a finding.
+- Randomness: each seed draws the direction and offset of the ridges or of the
+  hose. Flat ground has no randomness.
+- All numeric values (dimensions, masses, torque and speed limits, ridge
+  heights, tolerances, time limits) live in the locomotion config files and in
+  the README assumptions table.
