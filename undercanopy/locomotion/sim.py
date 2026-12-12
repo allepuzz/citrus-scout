@@ -1,0 +1,178 @@
+"""One robot, one terrain, one photo route: simulate and measure."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import mujoco
+import numpy as np
+
+from .control import HexapodController, NavParams, RoverController, navigate
+from .models import Terrain, build
+
+
+@dataclass(frozen=True)
+class TaskParams:
+    reach_tolerance: float = 0.10  # camera within this of a photo point counts as there [m]
+    via_tolerance: float = 0.15  # same for the detour points around the trunk [m]
+    point_timeout: float = 60.0  # give up on a point after this long [s]
+    settle_time: float = 1.0  # wait after the stop command before the shutter [s]
+    shutter_window: float = 0.2  # length of the measurement window [s]
+    trunk_margin: float = 0.10  # clearance kept between the robot side and the trunk [m]
+    start_xy: tuple[float, float] = (0.0, -2.4)
+    start_yaw: float = float(np.pi / 2)
+    warmup: float = 1.0  # let the robot settle on the ground before the clock starts [s]
+    control_dt: float = 0.01
+    timestep: float = 0.002
+    tipped_over_deg: float = 60.0  # the run ends if the chassis tilts beyond this
+
+    def describe(self) -> dict:
+        return asdict(self)
+
+
+# --------------------------------------------------------------------------- route
+
+
+def order_points(points: np.ndarray, start: np.ndarray) -> np.ndarray:
+    """Greedy nearest-neighbour order, starting from ``start``. Returns indices."""
+    left = list(range(len(points)))
+    here, order = np.asarray(start, dtype=float), []
+    while left:
+        nxt = min(left, key=lambda i: (round(float(np.linalg.norm(points[i] - here)), 9), i))
+        order.append(nxt)
+        left.remove(nxt)
+        here = points[nxt]
+    return np.array(order)
+
+
+def _closest_on_segment(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    ab = b - a
+    t = np.clip(-(a @ ab) / max(ab @ ab, 1e-12), 0, 1)
+    return a + t * ab
+
+
+def detour(a: np.ndarray, b: np.ndarray, clearance: float, depth: int = 0) -> list[np.ndarray]:
+    """Via points so that a -> vias -> b stays ``clearance`` away from the trunk axis."""
+    c = _closest_on_segment(a, b)
+    d = float(np.linalg.norm(c))
+    if d >= clearance or depth >= 4:
+        return []
+    if d > 1e-6:
+        out = c / d
+    else:  # the segment passes through the axis: step aside, to the left of travel
+        ab = (b - a) / np.linalg.norm(b - a)
+        out = np.array([-ab[1], ab[0]])
+    via = out * clearance * 1.4
+    return detour(a, via, clearance, depth + 1) + [via] + detour(via, b, clearance, depth + 1)
+
+
+def plan_route(points: np.ndarray, start: np.ndarray, clearance: float) -> list[tuple[np.ndarray, int]]:
+    """Waypoints as (xy, photo index), with -1 for detour points."""
+    route, here = [], np.asarray(start, dtype=float)
+    for i in order_points(points, here):
+        route += [(v, -1) for v in detour(here, points[i], clearance)]
+        route.append((points[i], int(i)))
+        here = points[i]
+    return route
+
+
+# --------------------------------------------------------------------------- simulation
+
+
+def _pose(data: mujoco.MjData, chassis: int):
+    rot = data.xmat[chassis].reshape(3, 3)
+    yaw = float(np.arctan2(rot[1, 0], rot[0, 0]))
+    tilt = float(np.degrees(np.arccos(np.clip(rot[2, 2], -1, 1))))
+    return data.xpos[chassis, :2].copy(), yaw, tilt
+
+
+def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
+             task: TaskParams | None = None, nav: NavParams | None = None,
+             on_frame=None) -> dict:
+    """Drive the route and return the metrics of HYPOTHESES.md (addendum of 2026-12-12).
+
+    ``on_frame(model, data)`` is called after every control step, for rendering.
+    """
+    task, nav = task or TaskParams(), nav or NavParams()
+    model, data = build(robot, terrain, task.start_xy, task.start_yaw, task.timestep)
+    if robot.kind == "rover":
+        controller = RoverController(robot, controller_params)
+    else:
+        controller = HexapodController(robot, controller_params)
+    chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
+    act_dof = model.jnt_dofadr[model.actuator_trnid[:, 0]]
+    substeps = int(round(task.control_dt / task.timestep))
+    clearance = terrain.params.trunk_radius + robot.half_width + task.trunk_margin
+    route = plan_route(points, np.array(task.start_xy), clearance)
+
+    state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
+
+    def advance(command: np.ndarray, moving_log: list | None = None) -> tuple:
+        data.ctrl[:] = controller.step(command, task.control_dt)
+        for _ in range(substeps):
+            mujoco.mj_step(model, data)
+            power = np.abs(data.actuator_force * data.qvel[act_dof]).sum()
+            state["energy"] += power * task.timestep
+        xy, yaw, tilt = _pose(data, chassis)
+        if state["last_xy"] is not None:
+            state["distance"] += float(np.linalg.norm(xy - state["last_xy"]))
+        state["last_xy"] = xy
+        omega = float(np.degrees(np.linalg.norm(data.qvel[3:6])))
+        if moving_log is not None:
+            moving_log.append(omega)
+        if tilt > task.tipped_over_deg:
+            state["tipped"] = True
+        if on_frame is not None:
+            on_frame(model, data)
+        return xy, yaw, tilt, omega
+
+    zero = np.zeros(3)
+    for _ in range(int(round(task.warmup / task.control_dt))):
+        xy, yaw, tilt, _ = advance(zero)
+    t0, hold_yaw = data.time, yaw
+    state.update(energy=0.0, distance=0.0)
+
+    stops, moving_omega = [], []
+    for target, photo in route:
+        if state["tipped"]:
+            break
+        tol = task.reach_tolerance if photo >= 0 else task.via_tolerance
+        t_start, reached = data.time, False
+        while data.time - t_start < task.point_timeout and not state["tipped"]:
+            if np.linalg.norm(target - xy) <= tol:
+                reached = True
+                break
+            xy, yaw, tilt, _ = advance(navigate(controller, nav, xy, yaw, target, hold_yaw),
+                                       moving_omega)
+        if photo < 0:
+            continue
+        stop = {"point": photo, "reached": reached, "travel_time": data.time - t_start}
+        if reached:
+            for _ in range(int(round(task.settle_time / task.control_dt))):
+                xy, yaw, tilt, _ = advance(zero)
+            window = [advance(zero) for _ in range(int(round(task.shutter_window / task.control_dt)))]
+            xy, yaw = window[-1][0], window[-1][1]
+            stop.update(peak_omega_deg_s=max(w[3] for w in window),
+                        tilt_deg=float(np.mean([w[2] for w in window])),
+                        error_m=float(np.linalg.norm(target - xy)))
+        stops.append(stop)
+
+    done = [s for s in stops if s["reached"]]
+    n = len(points)
+    return {
+        "n_points": n,
+        "n_reached": len(done),
+        "reached_frac": len(done) / n,
+        "tipped_over": state["tipped"],
+        "route_time_s": float(data.time - t0),
+        "distance_m": state["distance"],
+        "energy_J": state["energy"],
+        "energy_per_m_J": state["energy"] / state["distance"] if state["distance"] > 0 else None,
+        "moving_rms_omega_deg_s": float(np.sqrt(np.mean(np.square(moving_omega)))) if moving_omega else None,
+        "shutter_peak_omega_deg_s_mean": float(np.mean([s["peak_omega_deg_s"] for s in done])) if done else None,
+        "shutter_peak_omega_deg_s_max": float(np.max([s["peak_omega_deg_s"] for s in done])) if done else None,
+        "shutter_tilt_deg_mean": float(np.mean([s["tilt_deg"] for s in done])) if done else None,
+        "shutter_tilt_deg_max": float(np.max([s["tilt_deg"] for s in done])) if done else None,
+        "n_waypoints": len(route),
+        "stops": stops,
+    }
