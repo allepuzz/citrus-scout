@@ -113,3 +113,20 @@ def test_rover_wheel_speeds_follow_the_command():
     assert np.allclose(c.step(np.array([0.5, 0, 0]), 0.01), 5.0)
     left, right = c.step(np.array([0, 0, 1.0]), 0.01)[:2]
     assert left < 0 < right and left == pytest.approx(-right)
+
+
+def test_scenery_does_not_change_the_results():
+    from locomotion.scenery import tree_scenery
+    from undercanopy.tree import TreeParams, generate_tree
+
+    pts = np.array([[0.0, -1.8], [0.6, -1.2]])
+    scenery = tree_scenery(generate_tree(TreeParams(leaf_area_density=0.5), seed=0), pts)
+    robot = HexapodParams()
+    assert simulate(robot, None, FLAT, pts, scenery=scenery) == simulate(robot, None, FLAT, pts)
+
+
+def test_upward_camera_looks_up():
+    model, data = build(RoverParams(), FLAT, START, 0.3)
+    cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "up")
+    # A MuJoCo camera looks along -z of its own frame.
+    assert -data.cam_xmat[cam].reshape(3, 3)[:, 2] == pytest.approx([0, 0, 1], abs=1e-9)

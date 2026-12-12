@@ -81,9 +81,9 @@ def _terrain_xml(terrain: Terrain) -> tuple[str, str]:
         n = int(round(2 * e / p.ridge_cell)) + 1
         asset = (f'<hfield name="ground" nrow="{n}" ncol="{n}" '
                  f'size="{e} {e} {p.ridge_height} 0.1"/>')
-        world += '<geom name="ground" type="hfield" hfield="ground" class="world"/>'
+        world += '<geom name="ground" type="hfield" hfield="ground" class="world" material="soil"/>'
     else:
-        world += f'<geom name="ground" type="plane" size="{e} {e} 0.1" class="world"/>'
+        world += f'<geom name="ground" type="plane" size="{e} {e} 0.1" class="world" material="soil"/>'
     world += (f'<geom name="trunk" type="cylinder" class="world" rgba="0.4 0.26 0.13 1" '
               f'fromto="0 0 0 0 0 {p.trunk_height}" size="{p.trunk_radius}"/>')
     if p.kind == "hose":
@@ -150,6 +150,7 @@ def _rover_xml(p: RoverParams, start: np.ndarray, yaw: float) -> tuple[str, str]
             f'class="robot"/>'
             f'<body name="camera" pos="0 0 {cam_z}">'
             f'<geom type="box" size="0.02 0.02 0.01" mass="0.1" class="robot" rgba="0 0 0 1"/>'
+            f'<camera name="up" pos="0 0 0.012" xyaxes="1 0 0 0 -1 0" fovy="40"/>'
             f'</body>')
     actuators = ""
     for name, sx, sy in (("fl", 1, 1), ("fr", 1, -1), ("rl", -1, 1), ("rr", -1, -1)):
@@ -252,6 +253,7 @@ def _hexapod_xml(p: HexapodParams, start: np.ndarray, yaw: float) -> tuple[str, 
             f'class="robot"/>'
             f'<body name="camera" pos="0 0 {cam_z}">'
             f'<geom type="box" size="0.02 0.02 0.01" mass="0.1" class="robot" rgba="0 0 0 1"/>'
+            f'<camera name="up" pos="0 0 0.012" xyaxes="1 0 0 0 -1 0" fovy="40"/>'
             f'</body>')
     actuators = ""
     for i, (mx, my, myaw) in enumerate(p.mounts):
@@ -282,8 +284,13 @@ def _hexapod_xml(p: HexapodParams, start: np.ndarray, yaw: float) -> tuple[str, 
 # --------------------------------------------------------------------------- assembly
 
 
-def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002):
-    """Compile robot + terrain. Returns (model, data) with the robot standing at the start."""
+def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002,
+          scenery: tuple[str, str] | None = None):
+    """Compile robot + terrain. Returns (model, data) with the robot standing at the start.
+
+    ``scenery`` is optional (asset xml, worldbody xml) of things to look at that
+    take no part in the physics, such as the tree crown (see scenery.py).
+    """
     asset, world = _terrain_xml(terrain)
     z0 = float(terrain.height(*start_xy)) + robot.rest_height + 0.01
     if terrain.params.kind == "ridged":
@@ -292,6 +299,7 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     make = _rover_xml if robot.kind == "rover" else _hexapod_xml
     body, actuators = make(robot, start, yaw)
     mu = terrain.params.friction
+    extra_asset, extra_world = scenery or ("", "")
     xml = f"""
 <mujoco model="{robot.kind}_{terrain.params.kind}">
   <compiler angle="radian" autolimits="true"/>
@@ -304,10 +312,21 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
       <geom contype="1" conaffinity="0" friction="{mu} 0.005 0.0001"/>
     </default>
   </default>
-  <asset>{asset}</asset>
+  <visual>
+    <global offwidth="1920" offheight="1080"/>
+    <headlight ambient="0.45 0.45 0.45" diffuse="0.5 0.5 0.5" specular="0 0 0"/>
+    <map znear="0.005"/>
+  </visual>
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.55 0.72 0.95" rgb2="0.95 0.97 1" width="256" height="1536"/>
+    <texture name="soil" type="2d" builtin="checker" rgb1="0.55 0.45 0.35" rgb2="0.5 0.41 0.32" width="256" height="256"/>
+    <material name="soil" texture="soil" texrepeat="14 14" reflectance="0"/>
+    {asset}{extra_asset}
+  </asset>
   <worldbody>
-    <light pos="0 0 6" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
+    <light pos="2 -3 8" dir="-0.2 0.3 -1" diffuse="0.6 0.6 0.6" castshadow="true"/>
     {world}
+    {extra_world}
     {body}
   </worldbody>
   <actuator>{actuators}</actuator>
