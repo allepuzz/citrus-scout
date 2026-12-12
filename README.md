@@ -195,6 +195,12 @@ the same for the three shapes. Full table: `analysis/tables/leaf_shapes.csv`.
 
 ![Crown shapes](analysis/figures/fig_leaf_shapes.png)
 
+> **The rover model changed after the runs reported below.** It now has a
+> rocker on each side coupled by a differential, with explicit axles, hubs and
+> a mass budget. The tables in the two robot sections were produced with the
+> earlier rigid four-wheel rover and will be regenerated once both robot models
+> are settled.
+
 ## Robot comparison: rover and hexapod on the photo route
 
 Run `f33fab9a9574` (commit `9bccd54`). A four-wheel skid-steer rover and an
@@ -307,7 +313,7 @@ placeholders, not measurements; none has been calibrated against a real tree.
 | Locomotion: orchard ground is rough soil plus, by chance, a basin ring, a raised bed and furrows, with stones, sticks, hoses and loose fruit. All sizes and probabilities are guesses | every key under `terrains` in `configs/locomotion_orchard.yaml` |
 | Locomotion: on orchard ground the planner knows the true map, avoids stones and the trunk, and crosses everything else | `planner.stone_clearance` (0.25 m), `planner.margin` (0.05 m), `planner.cell` (0.05 m) |
 | Locomotion: both robots are invented, weigh the same and carry the camera at the same height | `total_mass` (12 kg), `camera_height` (0.30 m) in `configs/locomotion.yaml` |
-| Locomotion: rover is a four-wheel skid-steer with rounded tyres and speed-controlled wheels | `wheel_radius` (0.10 m), `wheelbase` (0.30 m), `track` (0.44 m), `max_wheel_torque` (12 N m), `max_speed` (0.5 m/s) |
+| Locomotion: rover is a four-wheel skid-steer with rounded tyres, speed-controlled wheels and a rocker per side coupled by a differential | `wheel_radius` (0.10 m), `wheelbase` (0.30 m), `track` (0.44 m), `max_wheel_torque` (12 N m), `max_speed` (0.5 m/s) |
 | Locomotion: hexapod has 18 position-controlled joints and plays a fixed tripod gait with no terrain feedback | `coxa`, `femur`, `tibia` (0.06, 0.18, 0.30 m), `max_joint_torque` (25 N m), `period` (0.8 s), `step_height` (0.10 m), `max_speed` (0.25 m/s) |
 | Locomotion: rigid ground with one friction coefficient; ridges are parallel sinusoids; the hose is a fixed rigid cylinder | `friction` (1.0), `ridge_height`, `ridge_wavelength` (0.8 m), `hose_radius` (8 mm) |
 | Locomotion: navigation knows the true pose; a point is reached within a tolerance; the shutter fires after a fixed wait | `reach_tolerance` (0.10 m), `settle_time` (1.0 s), `shutter_window` (0.2 s), `point_timeout` (60 s) |

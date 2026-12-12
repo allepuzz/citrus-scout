@@ -109,10 +109,32 @@ def test_hexapod_walks_sideways_without_turning():
 
 
 def test_rover_wheel_speeds_follow_the_command():
-    c = RoverController(RoverParams())
+    robot = RoverParams()
+    model, _ = build(robot, FLAT, START, 0.0)
+    names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) for i in range(model.nu)]
+    assert names == ["wheel_fl", "wheel_rl", "wheel_fr", "wheel_rr"]
+    c = RoverController(robot)
     assert np.allclose(c.step(np.array([0.5, 0, 0]), 0.01), 5.0)
-    left, right = c.step(np.array([0, 0, 1.0]), 0.01)[:2]
-    assert left < 0 < right and left == pytest.approx(-right)
+    fl, rl, fr, rr = c.step(np.array([0, 0, 1.0]), 0.01)
+    assert fl == rl < 0 < fr == rr and fl == pytest.approx(-fr)
+
+
+def test_rover_rockers_keep_four_wheels_on_a_bump():
+    """One wheel on a 6 cm stone: the differential lets the others stay down."""
+    robot = RoverParams()
+    stone = np.array([[robot.wheelbase / 2, START[1] + robot.track / 2, 0.10, 0.10, 0.05, 0.0]])
+    grid = np.zeros((351, 351))
+    grid[0, 0] = 1e-3  # a height field needs some relief
+    terrain = Terrain(TerrainParams(kind="orchard"), grid=grid, stones=stone)
+    model, data = build(robot, terrain, START, 0.0)
+    for _ in range(1500):
+        mujoco.mj_step(model, data)
+    tyres = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"tyre_{n}") for n in ("fl", "rl", "fr", "rr")}
+    touching = {g for c in data.contact[: data.ncon] for g in (c.geom1, c.geom2) if g in tyres}
+    assert touching == tyres
+    left = data.joint("rocker_l").qpos[0]
+    right = data.joint("rocker_r").qpos[0]
+    assert abs(left) > 0.02 and left == pytest.approx(-right, abs=2e-3)
 
 
 def test_scenery_does_not_change_the_results():

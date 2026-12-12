@@ -55,11 +55,11 @@ class RoverController:
         self.max_speed, self.max_yaw_rate = self.drive.max_speed, self.drive.max_yaw_rate
 
     def step(self, command: np.ndarray, dt: float) -> np.ndarray:
-        """command = (vx, vy, yaw rate); vy is ignored. Returns wheel speeds fl, fr, rl, rr."""
+        """command = (vx, vy, yaw rate); vy is ignored. Returns wheel speeds in actuator order: fl, rl, fr, rr."""
         v, w = command[0], command[2]
         half = self.drive.skid_factor * self.robot.track / 2
         left, right = (v - w * half) / self.robot.wheel_radius, (v + w * half) / self.robot.wheel_radius
-        return np.array([left, right, left, right])
+        return np.array([left, left, right, right])
 
 
 class HexapodController:
