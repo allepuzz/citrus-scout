@@ -7,7 +7,7 @@ side of the leaves. This repository asks, in simulation, how much leaf surface,
 upper side and underside, each platform sees and at what resolution, as a first
 step towards early disease scouting from the ground.
 
-**Status: leaf study done; first robot comparison (rover and hexapod) done.** Procedural tree,
+**Status: leaf study done; robot comparison (rover and hexapod) done on tidy terrains and on random orchard ground.** Procedural tree,
 pinhole camera, geometric visibility by ray casting, three view sets, sweeps
 over leaf density. The project first asked about fruit counting; the question
 changed on 2026-12-11 and the change is recorded in a dated addendum in
@@ -54,6 +54,10 @@ uv run python analysis/fig_shapes.py
 # Robot comparison in MuJoCo (about 12 min), then its table and figure
 uv run --group locomotion python -m locomotion.run configs/locomotion.yaml
 uv run python analysis/fig_locomotion.py
+
+# Random orchard ground: 20 grounds x 2 robots (about 40 min), then table and figure
+uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.yaml --out results/locomotion_orchard.jsonl
+uv run python analysis/fig_locomotion.py results/locomotion_orchard.jsonl
 
 # Full-route video of one run: orbiting view, robot camera inset, trail
 uv run --group locomotion python -m locomotion.render configs/locomotion.yaml     --robot hexapod --terrain 0 --out videos/hexapod_flat.mp4
@@ -241,6 +245,46 @@ How to read it:
 - The ground is rigid; the hose is a fixed rigid cylinder. No mud, loose soil
   or grass. Localisation is perfect.
 
+## Robot comparison on random orchard ground
+
+Run `5a7c94842a56` (commit `84a5da8`). Twenty random grounds: rough soil and,
+by chance, an irrigation basin ring, a raised bed and furrows, with stones,
+fallen sticks, drip hoses and loose lemons. Each leg is planned with A* on the
+true map; stones and the trunk are avoided, the rest has to be crossed. Design
+fixed beforehand in [HYPOTHESES.md](HYPOTHESES.md) (second addendum of
+2026-12-12). Same robots and metrics as above.
+
+| | Rover | Hexapod |
+|---|---|---|
+| Photo points reached % | 73 ± 8 | 62 ± 11 |
+| Points with no path to them % | 23 ± 5 | 23 ± 5 |
+| Reached, among points that had a path % | 94 ± 7 | 79 ± 12 |
+| Route time s | 138 ± 48 | 258 ± 93 |
+| Tilt at shutter deg | 10.1 ± 1.8 | 6.8 ± 1.3 |
+| Energy J/m | 310 ± 258 | 412 ± 23 |
+
+Paired by ground, the rover reaches 10.5 ± 7.6 percentage points more than the
+hexapod. Neither robot completed all 20 points on any ground, and neither
+tipped over. Full table: `analysis/tables/locomotion_orchard_summary.csv`.
+
+![Random orchard ground](analysis/figures/fig_locomotion_orchard.png)
+
+How to read it:
+
+- About a quarter of the photo points are lost before moving: a stone sits too
+  close for the planner's clearance (0.25 m plus the stone). This share is set
+  by the guessed number and size of stones and by that clearance, and is the
+  same for both robots by construction.
+- Among the points that can be planned to, the rover almost always arrives and
+  the open-loop hexapod fails about one time in five, mostly at rings and
+  furrows.
+- The rover again pays in camera tilt.
+- **The ground is plausible, not measured.** Every size and probability in
+  `configs/locomotion_orchard.yaml` is a guess. These rates describe the
+  generator until its parameters are measured in an orchard.
+- The planner knows the map exactly, the ground is rigid, and there is no
+  grass or mud.
+
 ## Visibility criterion
 
 A fruit counts as visible from a camera when all of these hold:
@@ -260,6 +304,8 @@ placeholders, not measurements; none has been calibrated against a real tree.
 
 | Assumption | Parameter (default) |
 |---|---|
+| Locomotion: orchard ground is rough soil plus, by chance, a basin ring, a raised bed and furrows, with stones, sticks, hoses and loose fruit. All sizes and probabilities are guesses | every key under `terrains` in `configs/locomotion_orchard.yaml` |
+| Locomotion: on orchard ground the planner knows the true map, avoids stones and the trunk, and crosses everything else | `planner.stone_clearance` (0.25 m), `planner.margin` (0.05 m), `planner.cell` (0.05 m) |
 | Locomotion: both robots are invented, weigh the same and carry the camera at the same height | `total_mass` (12 kg), `camera_height` (0.30 m) in `configs/locomotion.yaml` |
 | Locomotion: rover is a four-wheel skid-steer with rounded tyres and speed-controlled wheels | `wheel_radius` (0.10 m), `wheelbase` (0.30 m), `track` (0.44 m), `max_wheel_torque` (12 N m), `max_speed` (0.5 m/s) |
 | Locomotion: hexapod has 18 position-controlled joints and plays a fixed tripod gait with no terrain feedback | `coxa`, `femur`, `tibia` (0.06, 0.18, 0.30 m), `max_joint_torque` (25 N m), `period` (0.8 s), `step_height` (0.10 m), `max_speed` (0.25 m/s) |

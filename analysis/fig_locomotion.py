@@ -2,9 +2,9 @@
 
     uv run python analysis/fig_locomotion.py [results/locomotion.jsonl]
 
-Uses the most recent run in the file. Writes:
-    analysis/figures/fig_locomotion.png
-    analysis/tables/locomotion_summary.csv
+Uses the most recent run in the file. Writes, named after the results file:
+    analysis/figures/fig_<name>.png
+    analysis/tables/<name>_summary.csv
 and prints the table. Values are means over seeds with 95 % Student-t
 intervals; flat ground is a single run and has no interval. Shutter metrics
 average over the points each robot reached, so they are not paired when the
@@ -72,12 +72,17 @@ def main() -> None:
             res = groups[(terrain, robot)]
             row = {"terrain": terrain, "robot": robot, "n_runs": len(res),
                    "tipped_over": sum(x["tipped_over"] for x in res)}
+            # Points the planner found no path to, and success among the rest.
+            blocked = [100 * x.get("n_blocked", 0) / x["n_points"] for x in res]
+            row["blocked_pct"], row["blocked_pct_ci"] = mean_ci(blocked)
+            open_pts = [100 * x["n_reached"] / max(1, x["n_points"] - x.get("n_blocked", 0)) for x in res]
+            row["reached_of_unblocked_pct"], row["reached_of_unblocked_pct_ci"] = mean_ci(open_pts)
             for key, col, _, scale in METRICS:
                 vals = [scale * x[key] for x in res if x[key] is not None]
                 m, h = mean_ci(vals) if vals else (float("nan"), float("nan"))
                 row[col], row[f"{col}_ci"] = m, h
             rows.append(row)
-    table = ROOT / "analysis" / "tables" / "locomotion_summary.csv"
+    table = ROOT / "analysis" / "tables" / f"{src.stem}_summary.csv"
     table.parent.mkdir(parents=True, exist_ok=True)
     with table.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
@@ -98,7 +103,7 @@ def main() -> None:
     axes[0][0].legend()
     fig.suptitle("Rover and hexapod on the photo route (mean over seeds, 95 % CI)")
     fig.tight_layout()
-    fig.savefig(ROOT / "analysis" / "figures" / "fig_locomotion.png", dpi=150)
+    fig.savefig(ROOT / "analysis" / "figures" / f"fig_{src.stem}.png", dpi=150)
 
     def cell(r, col, fmt):
         ci = "" if np.isnan(r[f"{col}_ci"]) else f" ± {r[f'{col}_ci']:{fmt}}"
