@@ -21,7 +21,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class TerrainParams:
-    kind: str = "flat"  # "flat", "ridged" or "hose"
+    kind: str = "flat"  # "flat", "ridged", "hose" or "orchard"
     half_extent: float = 3.5  # the ground is a square of this half side [m]
     friction: float = 1.0  # sliding friction coefficient of every contact
     trunk_radius: float = 0.08
@@ -33,32 +33,82 @@ class TerrainParams:
     # hose: a fixed rigid cylinder lying on flat ground
     hose_radius: float = 0.008
     hose_offset_range: tuple[float, float] = (0.3, 1.4)  # distance from the trunk axis [m]
+    # orchard: random cluttered ground. Pairs are (low, high) of a uniform draw.
+    rough_std: float = 0.015  # standard deviation of the soil roughness [m]
+    rough_corr: float = 0.15  # its correlation length [m]
+    ridge_sigma: tuple[float, float] = (0.12, 0.25)  # half-width of rings and furrows [m]
+    basin_prob: float = 0.7  # irrigation basin: a ring ridge around the trunk
+    basin_radius: tuple[float, float] = (1.0, 1.7)
+    basin_height: tuple[float, float] = (0.05, 0.15)
+    bed_prob: float = 0.5  # raised bed along the tree row, through the trunk
+    bed_half_width: tuple[float, float] = (0.8, 1.2)
+    bed_height: tuple[float, float] = (0.08, 0.20)
+    furrow_prob: float = 0.5  # a furrow on each side of the row
+    furrow_offset: tuple[float, float] = (1.6, 2.2)
+    furrow_depth: tuple[float, float] = (0.05, 0.12)
+    n_stones: tuple[int, int] = (4, 12)
+    stone_radius: tuple[float, float] = (0.04, 0.12)  # horizontal semi-axes [m]
+    stone_height: tuple[float, float] = (0.03, 0.08)  # vertical semi-axis [m]
+    n_branches: tuple[int, int] = (0, 3)  # fallen sticks lying on the ground
+    branch_radius: tuple[float, float] = (0.01, 0.025)
+    branch_length: tuple[float, float] = (0.5, 1.5)
+    n_hoses: tuple[int, int] = (1, 2)  # drip lines along the row
+    orchard_hose_offset: tuple[float, float] = (0.2, 0.8)  # from the trunk axis [m]
+    n_lemons: tuple[int, int] = (5, 20)  # loose fruit on the ground, free to roll
+    lemon_radius: float = 0.03
+    lemon_mass: float = 0.12
+    clutter_radius: float = 2.2  # stones, sticks and lemons fall within this of the trunk [m]
+    start_clear: float = 0.7  # nothing is dropped this close to the robot's start [m]
+    start_xy: tuple[float, float] = (0.0, -2.4)  # must match the task's start
 
     def __post_init__(self) -> None:
-        if self.kind not in ("flat", "ridged", "hose"):
-            raise ValueError("terrain kind must be 'flat', 'ridged' or 'hose'")
+        if self.kind not in ("flat", "ridged", "hose", "orchard"):
+            raise ValueError("terrain kind must be 'flat', 'ridged', 'hose' or 'orchard'")
 
     def describe(self) -> dict:
         return asdict(self)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Terrain:
     params: TerrainParams
     direction: float = 0.0  # ridged: direction across the ridges; hose: its normal [rad]
     offset: float = 0.0  # ridged: phase shift [m]; hose: distance from the trunk axis [m]
+    # orchard only
+    grid: np.ndarray | None = None  # (n, n) ground height, rows along y, columns along x
+    features: dict = field(default_factory=dict)  # what was drawn, for the record
+    stones: np.ndarray = field(default_factory=lambda: np.zeros((0, 6)))  # x, y, a, b, c, yaw
+    branches: np.ndarray = field(default_factory=lambda: np.zeros((0, 5)))  # x0, y0, x1, y1, radius
+    hoses: np.ndarray = field(default_factory=lambda: np.zeros((0, 4)))  # x0, y0, x1, y1
+    lemons: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # x, y
 
     def height(self, x, y):
-        """Ground height at world (x, y). The hose is not part of it."""
+        """Ground height at world (x, y). Hoses, stones and sticks are not part of it."""
         x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
         p = self.params
+        if p.kind == "orchard":
+            n = self.grid.shape[0]
+            e = p.half_extent
+            fx = np.clip((x + e) / (2 * e) * (n - 1), 0, n - 1 - 1e-9)
+            fy = np.clip((y + e) / (2 * e) * (n - 1), 0, n - 1 - 1e-9)
+            ix, iy = fx.astype(int), fy.astype(int)
+            tx, ty = fx - ix, fy - iy
+            g = self.grid
+            return ((1 - ty) * ((1 - tx) * g[iy, ix] + tx * g[iy, ix + 1])
+                    + ty * ((1 - tx) * g[iy + 1, ix] + tx * g[iy + 1, ix + 1]))
         if p.kind != "ridged":
             return np.zeros(np.broadcast(x, y).shape)
         d = x * np.cos(self.direction) + y * np.sin(self.direction) + self.offset
         return p.ridge_height / 2 * (1 + np.cos(2 * np.pi * d / p.ridge_wavelength))
 
     def describe(self) -> dict:
-        return {**self.params.describe(), "direction": self.direction, "offset": self.offset}
+        out = {**self.params.describe(), "direction": self.direction, "offset": self.offset}
+        if self.params.kind == "orchard":
+            out["features"] = {**self.features, "n_stones": len(self.stones),
+                               "n_branches": len(self.branches), "n_hoses": len(self.hoses),
+                               "n_lemons": len(self.lemons),
+                               "height_range_m": float(self.grid.max() - self.grid.min())}
+        return out
 
 
 def sample_terrain(params: TerrainParams, seed: int) -> Terrain:
@@ -69,7 +119,76 @@ def sample_terrain(params: TerrainParams, seed: int) -> Terrain:
         return Terrain(params, direction, float(rng.uniform(0, params.ridge_wavelength)))
     if params.kind == "hose":
         return Terrain(params, direction, float(rng.uniform(*params.hose_offset_range)))
+    if params.kind == "orchard":
+        return _sample_orchard(params, rng, direction)
     return Terrain(params)
+
+
+def _smooth_noise(rng: np.random.Generator, n: int, cell: float, corr: float) -> np.ndarray:
+    """Unit-variance random field with a Gaussian spectrum of the given correlation length."""
+    k = 2 * np.pi * np.fft.fftfreq(n, d=cell)
+    kx, ky = np.meshgrid(k, k)
+    spectrum = np.fft.fft2(rng.normal(size=(n, n))) * np.exp(-(kx**2 + ky**2) * corr**2 / 4)
+    out = np.real(np.fft.ifft2(spectrum))
+    return out / out.std()
+
+
+def _sample_orchard(p: TerrainParams, rng: np.random.Generator, row_dir: float) -> Terrain:
+    """One random orchard ground. ``row_dir`` is the direction of the tree row."""
+    e = p.half_extent
+    n = int(round(2 * e / p.ridge_cell)) + 1
+    ticks = np.linspace(-e, e, n)
+    xx, yy = np.meshgrid(ticks, ticks)
+    rho = np.hypot(xx, yy)
+    across = -xx * np.sin(row_dir) + yy * np.cos(row_dir)  # signed distance from the row line
+    grid = p.rough_std * _smooth_noise(rng, n, p.ridge_cell, p.rough_corr)
+    sigma = float(rng.uniform(*p.ridge_sigma))
+    features = {"row_direction": row_dir, "ridge_sigma": sigma}
+    if rng.uniform() < p.bed_prob:
+        w, h = rng.uniform(*p.bed_half_width), rng.uniform(*p.bed_height)
+        grid += h * 0.5 * (1 - np.tanh((np.abs(across) - w) / sigma))
+        features["bed"] = {"half_width": float(w), "height": float(h)}
+    if rng.uniform() < p.basin_prob:
+        r, h = rng.uniform(*p.basin_radius), rng.uniform(*p.basin_height)
+        grid += h * np.exp(-((rho - r) ** 2) / (2 * sigma**2))
+        features["basin"] = {"radius": float(r), "height": float(h)}
+    if rng.uniform() < p.furrow_prob:
+        off, d = rng.uniform(*p.furrow_offset), rng.uniform(*p.furrow_depth)
+        grid -= d * np.exp(-((np.abs(across) - off) ** 2) / (2 * sigma**2))
+        features["furrows"] = {"offset": float(off), "depth": float(d)}
+    grid -= grid.min()
+
+    start = np.array(p.start_xy)
+
+    def scatter(count: int) -> np.ndarray:
+        out = []
+        while len(out) < count:
+            xy = rng.uniform(-p.clutter_radius, p.clutter_radius, size=2)
+            if (p.trunk_radius + 0.2 < np.linalg.norm(xy) < p.clutter_radius
+                    and np.linalg.norm(xy - start) > p.start_clear):
+                out.append(xy)
+        return np.array(out).reshape(-1, 2)
+
+    def count(pair) -> int:
+        return int(rng.integers(pair[0], pair[1] + 1))
+
+    xy = scatter(count(p.n_stones))
+    stones = np.column_stack([xy, rng.uniform(*p.stone_radius, size=(len(xy), 2)),
+                              rng.uniform(*p.stone_height, size=len(xy)),
+                              rng.uniform(0, np.pi, size=len(xy))])
+    mid = scatter(count(p.n_branches))
+    ang = rng.uniform(0, np.pi, size=len(mid))
+    half = rng.uniform(*p.branch_length, size=len(mid))[:, None] / 2 * np.column_stack([np.cos(ang), np.sin(ang)])
+    branches = np.column_stack([mid - half, mid + half, rng.uniform(*p.branch_radius, size=len(mid))])
+    along = np.array([np.cos(row_dir), np.sin(row_dir)])
+    normal = np.array([-along[1], along[0]])
+    hoses = []
+    for _ in range(count(p.n_hoses)):
+        off = rng.uniform(*p.orchard_hose_offset) * rng.choice([-1.0, 1.0])
+        hoses.append([*(off * normal - 0.98 * e * along), *(off * normal + 0.98 * e * along)])
+    lemons = scatter(count(p.n_lemons))
+    return Terrain(p, row_dir, 0.0, grid, features, stones, branches,
+                   np.array(hoses).reshape(-1, 4), lemons)
 
 
 def _terrain_xml(terrain: Terrain) -> tuple[str, str]:
@@ -77,15 +196,34 @@ def _terrain_xml(terrain: Terrain) -> tuple[str, str]:
     p = terrain.params
     e = p.half_extent
     asset, world = "", ""
-    if p.kind == "ridged":
+    if p.kind in ("ridged", "orchard"):
         n = int(round(2 * e / p.ridge_cell)) + 1
+        top = p.ridge_height if p.kind == "ridged" else float(terrain.grid.max())
         asset = (f'<hfield name="ground" nrow="{n}" ncol="{n}" '
-                 f'size="{e} {e} {p.ridge_height} 0.1"/>')
+                 f'size="{e} {e} {top} 0.1"/>')
         world += '<geom name="ground" type="hfield" hfield="ground" class="world" material="soil"/>'
     else:
         world += f'<geom name="ground" type="plane" size="{e} {e} 0.1" class="world" material="soil"/>'
+    base = float(terrain.height(0.0, 0.0))
     world += (f'<geom name="trunk" type="cylinder" class="world" rgba="0.4 0.26 0.13 1" '
-              f'fromto="0 0 0 0 0 {p.trunk_height}" size="{p.trunk_radius}"/>')
+              f'fromto="0 0 {base - 0.1 if base else 0} 0 0 {base + p.trunk_height}" '
+              f'size="{p.trunk_radius}"/>')
+    for x, y, a, b, c, yaw in terrain.stones:
+        z = float(terrain.height(x, y)) + 0.3 * c  # partly buried
+        world += (f'<geom type="ellipsoid" class="world" rgba="0.5 0.5 0.48 1" '
+                  f'pos="{x:.4f} {y:.4f} {z:.4f}" size="{a:.4f} {b:.4f} {c:.4f}" euler="0 0 {yaw:.4f}"/>')
+    for x0, y0, x1, y1, r in terrain.branches:
+        z0, z1 = (float(terrain.height(x0, y0)) + r, float(terrain.height(x1, y1)) + r)
+        world += (f'<geom type="capsule" class="world" rgba="0.35 0.25 0.15 1" size="{r:.4f}" '
+                  f'fromto="{x0:.4f} {y0:.4f} {z0:.4f} {x1:.4f} {y1:.4f} {z1:.4f}"/>')
+    for x0, y0, x1, y1 in terrain.hoses:
+        # Short capsules that follow the ground, since a hose drapes over it.
+        m = max(2, int(np.hypot(x1 - x0, y1 - y0) / 0.2))
+        xs, ys = np.linspace(x0, x1, m + 1), np.linspace(y0, y1, m + 1)
+        zs = terrain.height(xs, ys) + p.hose_radius
+        for k in range(m):
+            world += (f'<geom type="capsule" class="world" rgba="0.1 0.1 0.1 1" size="{p.hose_radius}" '
+                      f'fromto="{xs[k]:.4f} {ys[k]:.4f} {zs[k]:.4f} {xs[k+1]:.4f} {ys[k+1]:.4f} {zs[k+1]:.4f}"/>')
     if p.kind == "hose":
         c, s = np.cos(terrain.direction), np.sin(terrain.direction)
         mid = terrain.offset * np.array([c, s])
@@ -97,8 +235,23 @@ def _terrain_xml(terrain: Terrain) -> tuple[str, str]:
     return asset, world
 
 
+def _lemons_xml(terrain: Terrain) -> str:
+    """Loose fruit: free bodies that touch the ground and the robot, not each other."""
+    p, out = terrain.params, ""
+    for i, (x, y) in enumerate(terrain.lemons):
+        z = float(terrain.height(x, y)) + p.lemon_radius + 0.005
+        out += (f'<body name="lemon{i}" pos="{x:.4f} {y:.4f} {z:.4f}"><freejoint/>'
+                f'<geom name="lemon{i}" type="sphere" size="{p.lemon_radius}" mass="{p.lemon_mass}" '
+                f'contype="1" conaffinity="2" friction="{p.friction} 0.005 0.002" '
+                f'rgba="0.95 0.85 0.1 1"/></body>')
+    return out
+
+
 def _fill_hfield(model: mujoco.MjModel, terrain: Terrain) -> None:
     p = terrain.params
+    if p.kind == "orchard":
+        model.hfield_data[:] = (terrain.grid / terrain.grid.max()).astype(np.float32).ravel()
+        return
     n = model.hfield_nrow[0]
     ticks = np.linspace(-p.half_extent, p.half_extent, n)
     xx, yy = np.meshgrid(ticks, ticks)  # row index runs along y, column along x
@@ -295,6 +448,10 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     z0 = float(terrain.height(*start_xy)) + robot.rest_height + 0.01
     if terrain.params.kind == "ridged":
         z0 = terrain.params.ridge_height + robot.rest_height + 0.01
+    if terrain.params.kind == "orchard":
+        d = np.linspace(-0.5, 0.5, 21)
+        dx, dy = np.meshgrid(d, d)
+        z0 = float(terrain.height(start_xy[0] + dx, start_xy[1] + dy).max()) + robot.rest_height + 0.01
     start = np.array([start_xy[0], start_xy[1], z0])
     make = _rover_xml if robot.kind == "rover" else _hexapod_xml
     body, actuators = make(robot, start, yaw)
@@ -309,7 +466,7 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
       <geom contype="0" conaffinity="1" friction="{mu} 0.005 0.0001" rgba="0.55 0.45 0.35 1"/>
     </default>
     <default class="robot">
-      <geom contype="1" conaffinity="0" friction="{mu} 0.005 0.0001"/>
+      <geom contype="3" conaffinity="0" friction="{mu} 0.005 0.0001"/>
     </default>
   </default>
   <visual>
@@ -328,16 +485,17 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     {world}
     {extra_world}
     {body}
+    {_lemons_xml(terrain)}
   </worldbody>
   <actuator>{actuators}</actuator>
 </mujoco>"""
     model = mujoco.MjModel.from_xml_string(xml)
-    if terrain.params.kind == "ridged":
+    if terrain.params.kind in ("ridged", "orchard"):
         _fill_hfield(model, terrain)
     data = mujoco.MjData(model)
     if robot.kind == "hexapod":
         q0 = leg_ik(robot, robot.neutral_feet).ravel()
-        data.qpos[7:] = q0
+        data.qpos[7:25] = q0
         data.ctrl[:] = q0
     mujoco.mj_forward(model, data)
     return model, data
