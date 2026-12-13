@@ -22,7 +22,9 @@ photograph whose footprint already covered it. Unknown ground counts nothing.
 The simulator has no disease in it; the value stands for how much new leaf
 underside a photograph should bring, which is where a disease would be looked
 for. ``photos.leaves_added`` gives what each photograph did bring, to check
-the value against. Counting unknown cells, or how steeply each cell had been
+the value against. With ``choose="value"`` the robot goes where a photograph
+is worth most for the distance, and turns to the open edges only when no
+photograph is worth ``stop_value``. Counting unknown cells, or how steeply each cell had been
 seen, was tried first and did not follow the leaves actually added.
 """
 
@@ -54,6 +56,9 @@ class ExploreParams:
     foliage_rise: float = 1.2  # height of the foliage above the camera taken for a photo's value [m]
     repeat_worth: float = 0.5  # what a cell is worth each further time a photograph covers it
     min_value: float = 0.0  # an edge whose photograph is worth less than this is left alone
+    choose: str = "nearest"  # "nearest": the nearest open edge; "value": the most valuable photograph
+    stop_value: float = 0.3  # choosing by value, with no photograph worth this much go back to edges
+    value_travel: float = 0.5  # choosing by value, divide by (1 + this * distance [m])
 
     def describe(self) -> dict:
         return asdict(self)
@@ -120,11 +125,13 @@ class Explorer:
             return np.array(xy, dtype=float)  # the first photograph is taken where it stands
         if self.n_photos >= p.max_photos:
             return None
+        if p.choose == "value" and (goal := self._most_valuable(xy)) is not None:
+            return goal
         cells = self.frontier()
         if len(cells) == 0:
             if (self.map == CANOPY).any() or self.n_photos > 5:
                 return None  # the outline is closed
-            self.target = None
+            self.target = self.next_value = None
             return self._stand(xy - p.first_step * xy / max(np.linalg.norm(xy), 1e-9))
         centres = self.xy_of(cells)
         # Prefer an edge with much unknown ground around it, and a near one to a far one.
@@ -140,6 +147,25 @@ class Explorer:
                 return goal
             self.dead[tuple(cells[k])] = True
         return None
+
+    def _most_valuable(self, xy: np.ndarray) -> np.ndarray | None:
+        """Stand under the cell of known tree whose photograph is worth most for the distance.
+
+        None when no photograph is worth ``stop_value``.
+        """
+        p = self.params
+        cells = np.argwhere((self.map == CANOPY) & ~self.dead)
+        goals = [self._stand(c) for c in self.xy_of(cells)]
+        keep = [k for k, g in enumerate(goals) if g is not None]
+        if not keep:
+            return None
+        worth = np.array([self.value(goals[k]) for k in keep])
+        far = np.array([np.linalg.norm(goals[k] - xy) for k in keep])
+        best = int(np.argmax(worth / (1 + p.value_travel * far)))
+        if worth.max() < p.stop_value:
+            return None
+        self.target, self.next_value = tuple(cells[keep[best]]), float(worth[best])
+        return goals[keep[best]]
 
     def failed(self) -> None:
         """The robot could not get to the last goal."""

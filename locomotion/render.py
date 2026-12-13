@@ -25,7 +25,7 @@ from .control import NavParams
 from .models import TerrainParams, sample_terrain
 from .planner import PlannerParams
 from .run import load_config, make_robot, photo_points
-from .explore import Explorer
+from .explore import Explorer, ExploreParams
 from .photos import LeafPlan, Reveal
 from .scenery import tree_scenery
 from .sim import TaskParams, simulate
@@ -47,7 +47,7 @@ def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_densit
     return robot, controller, terrain, points, task, nav, planner, scenery, (tree, plan)
 
 
-def explore_setup(robot, controller, terrain, task, nav, planner, tree):
+def explore_setup(robot, controller, terrain, task, nav, planner, tree, params=None):
     """For an exploring robot: (points, scenery, (tree, plan), explorer).
 
     The leaf meshes have to be split by which photographs see them before the
@@ -57,11 +57,11 @@ def explore_setup(robot, controller, terrain, task, nav, planner, tree):
     """
     none = np.zeros((0, 2))
     first = simulate(robot, controller, terrain, none, task, nav, planner=planner,
-                     explorer=Explorer(tree))
+                     explorer=Explorer(tree, params))
     positions = np.array([s.get("xy", (1e3, 1e3)) for s in first["stops"]])
     plan = LeafPlan(tree, positions, robot.camera_height)
     scenery = tree_scenery(tree, none, terrain.height, plan.groups)
-    return none, scenery, (tree, plan), Explorer(tree)
+    return none, scenery, (tree, plan), Explorer(tree, params)
 
 
 def leaf_geoms(model: mujoco.MjModel) -> list[int]:
@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--style", choices=sorted(STYLES), default="lines")
     parser.add_argument("--explore", action="store_true",
                         help="the robot maps the tree's outline and chooses its own photo positions")
+    parser.add_argument("--choose", choices=("nearest", "value"), default="nearest",
+                        help="exploring: go to the nearest open edge, or to the most valuable photo")
     parser.add_argument("--orbits", type=float, default=1.0, help="turns of the camera per 100 s simulated")
     args = parser.parse_args(argv)
 
@@ -114,7 +116,8 @@ def main(argv: list[str] | None = None) -> None:
     explorer = None
     if args.explore:
         points, scenery, tree, explorer = explore_setup(robot, controller, terrain, task, nav,
-                                                        planner, tree[0])
+                                                        planner, tree[0],
+                                                        ExploreParams(choose=args.choose))
     width, height = args.size
     inset_size = (width // 3 // 2 * 2, height // 3 // 2 * 2)
     out = Path(args.out)
@@ -202,6 +205,8 @@ def main(argv: list[str] | None = None) -> None:
             left = len(explorer.frontier())
             status = (f"mapping the tree's outline: {left} open edges left" if left
                       else "the tree's outline is closed")
+            if args.choose == "value":
+                status = "going where a photo is worth most"
             if left and explorer.next_value is not None:
                 status += f"   next photo's value {explorer.next_value:.2f}"
             draw.text((14, 12 + 2 * line), status, fill=style["text"], font=font)
