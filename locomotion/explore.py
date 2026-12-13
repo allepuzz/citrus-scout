@@ -14,6 +14,16 @@ This is frontier exploration, a fixed rule; nothing is learnt. The robot does
 know where the trunk is, which it uses only if its first photograph shows no
 tree at all. Telling tree from sky in a photograph is taken as perfect: it is
 done by ray casting against the true tree.
+
+Every photograph also gets a value between 0 and 1, worked out before it is
+taken and only from the map: the share of the picture's footprint that is
+known to be under the tree, where a cell counts half for each earlier
+photograph whose footprint already covered it. Unknown ground counts nothing.
+The simulator has no disease in it; the value stands for how much new leaf
+underside a photograph should bring, which is where a disease would be looked
+for. ``photos.leaves_added`` gives what each photograph did bring, to check
+the value against. Counting unknown cells, or how steeply each cell had been
+seen, was tried first and did not follow the leaves actually added.
 """
 
 from __future__ import annotations
@@ -41,6 +51,9 @@ class ExploreParams:
     gain_window: int = 0  # unknown cells are counted this many cells around an edge; 0: nearest edge wins
     travel_weight: float = 0.5  # [m]; larger makes distance matter less against unknown ground
     first_step: float = 0.6  # with no tree seen yet, move this far towards the trunk [m]
+    foliage_rise: float = 1.2  # height of the foliage above the camera taken for a photo's value [m]
+    repeat_worth: float = 0.5  # what a cell is worth each further time a photograph covers it
+    min_value: float = 0.0  # an edge whose photograph is worth less than this is left alone
 
     def describe(self) -> dict:
         return asdict(self)
@@ -53,7 +66,11 @@ class Explorer:
         self.n = int(round(2 * p.half_extent / p.cell))
         self.map = np.zeros((self.n, self.n), dtype=np.uint8)
         self.dead = np.zeros((self.n, self.n), dtype=bool)  # edges given up on
+        self.covered = np.zeros((self.n, self.n), dtype=int)  # photographs that took in each cell
         self.n_photos, self.target, self.grid, self.clearance = 0, None, None, 0.0
+        self.next_value, self.last_value = None, None
+        ij = np.indices((self.n, self.n)).transpose(1, 2, 0)
+        self.centres = (ij + 0.5) * p.cell - p.half_extent
         tx = np.tan(np.radians(p.hfov_deg) / 2)
         u, v = np.meshgrid(np.linspace(-tx, tx, p.rays[0]),
                            np.linspace(-tx / p.aspect, tx / p.aspect, p.rays[1]))
@@ -75,6 +92,19 @@ class Explorer:
         unknown = np.pad(self.map == UNKNOWN, 1, constant_values=False)
         beside = unknown[:-2, 1:-1] | unknown[2:, 1:-1] | unknown[1:-1, :-2] | unknown[1:-1, 2:]
         return np.argwhere((self.map == CANOPY) & beside & ~self.dead)
+
+    def footprint(self, xy: np.ndarray) -> np.ndarray:
+        """Cells a photograph from ``xy`` takes in at the height of the foliage."""
+        p = self.params
+        # A disc of the same area as the picture's rectangle: the heading is not known yet.
+        tx = np.tan(np.radians(p.hfov_deg) / 2)
+        radius = p.foliage_rise * np.sqrt(4 * tx * tx / p.aspect / np.pi)
+        return np.linalg.norm(self.centres - np.asarray(xy, dtype=float), axis=2) <= radius
+
+    def value(self, xy: np.ndarray) -> float:
+        """Share of a photograph from ``xy`` expected to show foliage not photographed before."""
+        worth = (self.map == CANOPY) * self.params.repeat_worth ** self.covered
+        return float(worth[self.footprint(xy)].mean())
 
     def _stand(self, xy: np.ndarray) -> np.ndarray | None:
         """Where the robot can stand to be under ``xy``, or None."""
@@ -104,8 +134,9 @@ class Explorer:
         score = (1 + gain) / (p.travel_weight + np.linalg.norm(centres - xy, axis=1))
         for k in np.argsort(-score):
             goal = self._stand(centres[k])
-            if goal is not None:
-                self.target = tuple(cells[k])
+            worth = None if goal is None else self.value(goal)
+            if goal is not None and worth >= p.min_value:
+                self.target, self.next_value = tuple(cells[k]), worth
                 return goal
             self.dead[tuple(cells[k])] = True
         return None
@@ -124,6 +155,7 @@ class Explorer:
         dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
         t_hit = self.scene.hit_distance(origin, dirs)
         hit = np.isfinite(t_hit)
+        self.last_value = self.value(origin[:2])
         known_before = int((self.map != UNKNOWN).sum())
         up = ~hit & (dirs[:, 2] > 1e-3)
         sky_points = origin + dirs[up] * ((p.sky_height - origin[2]) / dirs[up, 2])[:, None]
@@ -135,6 +167,7 @@ class Explorer:
                 keep = self.map[i, j] == UNKNOWN  # tree seen over a cell outranks sky
                 i, j = i[keep], j[keep]
             self.map[i, j] = value
+        self.covered += self.footprint(origin[:2])
         new = int((self.map != UNKNOWN).sum()) - known_before
         if self.target is not None and (new == 0 or len(self.frontier()) and
                                         tuple(self.target) in map(tuple, self.frontier())):

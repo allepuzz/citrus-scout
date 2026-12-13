@@ -225,6 +225,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
                         xy=[float(xy[0]), float(xy[1])])
             if explorer is not None:
                 stop["new_cells"] = explorer.photo(model, data)
+                stop["value"] = explorer.last_value
         elif explorer is not None:
             explorer.failed()
         stops.append(stop)

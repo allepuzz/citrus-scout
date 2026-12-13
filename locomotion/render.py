@@ -185,7 +185,9 @@ def main(argv: list[str] | None = None) -> None:
         flash = reveal.flashing(data)
         draw.rectangle([width - inset_size[0] - 12, 12, width - 12, 12 + inset_size[1]],
                        outline=style["text"], width=8 if flash else 2)
-        caption = (f"photo {reveal.n_photos}: +{reveal.last_new_leaves} leaf undersides, "
+        worth = "" if explorer is None or explorer.last_value is None else (
+            f" (value {explorer.last_value:.2f})")
+        caption = (f"photo {reveal.n_photos}{worth}: +{reveal.last_new_leaves} leaf undersides, "
                    f"+{reveal.last_new} lemons" if flash
                    else "robot camera, looking up")
         draw.text((width - inset_size[0] - 4, 14 + inset_size[1]), caption,
@@ -199,6 +201,8 @@ def main(argv: list[str] | None = None) -> None:
             left = len(explorer.frontier())
             status = (f"mapping the tree's outline: {left} open edges left" if left
                       else "the tree's outline is closed")
+            if left and explorer.next_value is not None:
+                status += f"   next photo's value {explorer.next_value:.2f}"
             draw.text((14, 12 + 2 * line), status, fill=style["text"], font=font)
         n = reveal.counts
         rows = ((style.get("leaf_outside", style["text"]),
