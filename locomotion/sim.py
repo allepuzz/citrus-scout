@@ -123,12 +123,26 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     torque_max = model.actuator_forcerange[:, 1].copy()
     speed_max = speed_limits(robot)
 
+    inertia = np.zeros(model.nu)  # what each motor turns, taken at the starting pose
+    for k, dof in enumerate(act_dof):
+        unit, out = np.zeros(model.nv), np.zeros(model.nv)
+        unit[dof] = 1.0
+        mujoco.mj_mulM(model, data, out, unit)
+        inertia[k] = out[dof]
+
     def motor_limits() -> None:
         """A motor's torque falls in a straight line from its maximum at rest to
-        nothing at its top speed, so it cannot drive a joint faster than that."""
-        frac = data.qvel[act_dof] / speed_max
-        model.actuator_forcerange[:, 1] = torque_max * np.clip(1.0 - frac, 0.0, 1.0)
-        model.actuator_forcerange[:, 0] = -torque_max * np.clip(1.0 + frac, 0.0, 1.0)
+        nothing at its top speed, so it cannot drive a joint faster than that.
+        Within one time step it also gets no more torque than would take the
+        joint exactly to top speed, or a light joint would jump past it."""
+        speed = data.qvel[act_dof]
+        frac = speed / speed_max
+        room = inertia / model.opt.timestep
+        up = np.minimum(torque_max * np.clip(1.0 - frac, 0.0, 1.0), room * (speed_max - speed))
+        down = np.minimum(torque_max * np.clip(1.0 + frac, 0.0, 1.0), room * (speed_max + speed))
+        model.actuator_forcerange[:, 1] = np.maximum(up, 0.0)
+        model.actuator_forcerange[:, 0] = -np.maximum(down, 0.0)
+
     state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
     stops: list[dict] = []
 

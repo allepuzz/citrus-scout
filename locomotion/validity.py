@@ -3,7 +3,10 @@
 A run is valid when all of these hold from the first step to the last:
 
 1. nothing pushes the robot from outside: no applied forces, no moved bodies;
-2. no actuator goes over its torque limit or its speed limit;
+2. no motor works outside what it can do: its torque is within its limit and
+   falls to nothing at its top speed, so it never drives a joint faster than
+   that (the ground can still knock a joint faster for an instant, as it would
+   a real one; that peak is reported, not judged);
 3. the robot does not sink into the ground by more than a tolerance;
 4. the mechanical energy gained is not more than the work the actuators did;
 5. every joint of the robot is a hinge with a motor on it, or a declared
@@ -24,7 +27,7 @@ PASSIVE_JOINTS = ("rocker",)  # free-turning hinges that are part of a design
 
 @dataclass(frozen=True)
 class ValidityParams:
-    speed_margin: float = 1.05  # peak joint speed allowed, as a fraction of the limit
+    curve_slack: float = 0.01  # torque allowed over the torque-speed line, as a fraction of the limit
     max_penetration: float = 0.010  # robot into ground [m]; contacts are slightly soft
     energy_slack_J: float = 1.0  # numerical slack on the energy balance
     energy_slack_frac: float = 0.02  # and as a fraction of the work done
@@ -84,7 +87,8 @@ class ValidityMonitor:
         self.worst_energy_excess = 0.0
         self.peak_torque_frac = 0.0
         self.peak_speed_frac = 0.0
-        self.peak_driven_speed_frac = 0.0  # the same, counting only motors that are pushing
+        self.peak_curve_excess = 0.0  # torque over the torque-speed line, as a fraction of the limit
+        self.speed_before = data.qvel[self.act_dof].copy()
         self.peak_penetration = 0.0
         self.external = False
         self.saturated_steps = 0
@@ -102,11 +106,12 @@ class ValidityMonitor:
         self.peak_torque_frac = max(self.peak_torque_frac, torque_frac)
         self.saturated_steps += torque_frac > 0.999
         self.peak_speed_frac = max(self.peak_speed_frac, float(np.abs(speed / self.speed_limit).max()))
-        pushing = force * speed > 0
-        if pushing.any():
-            self.peak_driven_speed_frac = max(
-                self.peak_driven_speed_frac,
-                float(np.abs(speed / self.speed_limit)[pushing].max()))
+        # The torque of this step was decided at the speed the joint had before it.
+        before = self.speed_before / self.speed_limit
+        along = force * np.sign(before) / self.torque_limit  # torque in the direction of motion
+        allowed = np.clip(1.0 - np.abs(before), 0.0, 1.0)
+        self.peak_curve_excess = max(self.peak_curve_excess, float((along - allowed).max()))
+        self.speed_before = speed.copy()
         if data.ncon:
             geoms = data.contact.geom[: data.ncon]
             ground = self.robot_geom[geoms[:, 0]] != self.robot_geom[geoms[:, 1]]
@@ -123,7 +128,7 @@ class ValidityMonitor:
         checks = {
             "no_external_force": not self.external,
             "torque_within_limits": self.peak_torque_frac <= 1.0 + 1e-9,
-            "speed_within_limits": self.peak_speed_frac <= p.speed_margin,
+            "motors_inside_torque_speed_line": self.peak_curve_excess <= p.curve_slack,
             "no_deep_penetration": self.peak_penetration <= p.max_penetration,
             "energy_balance": self.worst_energy_excess <= 0.0,
             "every_motion_has_a_joint": not self.structure,
@@ -134,7 +139,7 @@ class ValidityMonitor:
             "peak_torque_frac": self.peak_torque_frac,
             "torque_saturated_time_frac": self.saturated_steps / max(self.steps, 1),
             "peak_speed_frac": self.peak_speed_frac,
-            "peak_driven_speed_frac": self.peak_driven_speed_frac,
+            "peak_torque_over_line_frac": self.peak_curve_excess,
             "peak_penetration_m": self.peak_penetration,
             "actuator_work_J": self.work,
             "structure_problems": self.structure,
