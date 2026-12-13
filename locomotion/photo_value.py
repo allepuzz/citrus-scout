@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seeds", type=int, nargs="+", required=True)
     parser.add_argument("--leaf-density", type=float, default=4.0)
     parser.add_argument("--min-value", type=float, default=0.0)
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--out", default="results/photo_value.jsonl")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
