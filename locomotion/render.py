@@ -190,7 +190,8 @@ def main(argv: list[str] | None = None) -> None:
         caption = (f"photo {reveal.n_photos}{worth}: +{reveal.last_new_leaves} leaf undersides, "
                    f"+{reveal.last_new} lemons" if flash
                    else "robot camera, looking up")
-        draw.text((width - inset_size[0] - 4, 14 + inset_size[1]), caption,
+        x = min(width - inset_size[0] - 4, width - 12 - int(draw.textlength(caption, font=font)))
+        draw.text((x, 14 + inset_size[1]), caption,
                   fill=style["text"], font=font)
         done = sum(s["reached"] for s in stops)
         draw.text((14, 12), label, fill=style["text"], font=font)
