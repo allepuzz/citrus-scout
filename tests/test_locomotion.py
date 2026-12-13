@@ -351,3 +351,25 @@ def test_photos_light_up_only_hidden_leaves_and_never_twice():
     stops.append({"point": 1, "reached": False})  # a point never reached takes no photo
     reveal.update(model, data, stops)
     assert reveal.counts["leaves_found_pct"] == first
+
+
+# ------------------------------------------------------------------- explore
+
+
+def test_the_explorer_closes_the_outline_of_the_tree():
+    from locomotion.explore import CANOPY, UNKNOWN, Explorer
+    from locomotion.models import SteerRoverParams
+    from undercanopy.tree import TreeParams, generate_tree
+
+    tree = generate_tree(TreeParams(crown_radius=1.0, leaf_area_density=4.0), seed=0)
+    explorer = Explorer(tree)
+    result = simulate(SteerRoverParams(), None, FLAT, np.zeros((0, 2)), explorer=explorer)
+    assert result["exploration"]["edges_left"] == 0 and result["n_reached"] >= 2
+    assert result["validity"]["valid"]
+    # Every cell well inside the crown's footprint was looked at and found under the tree.
+    cells = np.argwhere(np.ones_like(explorer.map, dtype=bool))
+    r = np.linalg.norm(explorer.xy_of(cells), axis=1).reshape(explorer.map.shape)
+    assert (explorer.map[r < 0.6] == CANOPY).all()
+    # And far outside it nothing was called tree.
+    assert not (explorer.map[r > 1.6] == CANOPY).any()
+    assert (explorer.map == UNKNOWN).any()  # it did not wander over the whole field

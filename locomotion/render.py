@@ -25,6 +25,7 @@ from .control import NavParams
 from .models import TerrainParams, sample_terrain
 from .planner import PlannerParams
 from .run import load_config, make_robot, photo_points
+from .explore import Explorer
 from .photos import LeafPlan, Reveal
 from .scenery import tree_scenery
 from .sim import TaskParams, simulate
@@ -46,6 +47,23 @@ def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_densit
     return robot, controller, terrain, points, task, nav, planner, scenery, (tree, plan)
 
 
+def explore_setup(robot, controller, terrain, task, nav, planner, tree):
+    """For an exploring robot: (points, scenery, (tree, plan), explorer).
+
+    The leaf meshes have to be split by which photographs see them before the
+    model is built, and an exploring robot chooses its photo positions as it
+    goes. So the run is done once without drawing to learn where it stops, and
+    the rendered run, which is identical, uses those positions.
+    """
+    none = np.zeros((0, 2))
+    first = simulate(robot, controller, terrain, none, task, nav, planner=planner,
+                     explorer=Explorer(tree))
+    positions = np.array([s.get("xy", (1e3, 1e3)) for s in first["stops"]])
+    plan = LeafPlan(tree, positions, robot.camera_height)
+    scenery = tree_scenery(tree, none, terrain.height, plan.groups)
+    return none, scenery, (tree, plan), Explorer(tree)
+
+
 def leaf_geoms(model: mujoco.MjModel) -> list[int]:
     return [g for g in range(model.ngeom)
             if (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith("leaves")]
@@ -56,7 +74,8 @@ def mark_photos(model: mujoco.MjModel, stops: list[dict], rgb=(0.1, 0.8, 0.2)) -
     for stop in stops:
         if stop["reached"]:
             gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"photo{stop['point']}")
-            model.geom_rgba[gid, :3] = rgb
+            if gid >= 0:  # an exploring robot has no markers laid out in advance
+                model.geom_rgba[gid, :3] = rgb
 
 
 def add_trail(scene: mujoco.MjvScene, trail: list[np.ndarray], rgb=(1.0, 1.0, 1.0)) -> None:
@@ -84,12 +103,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--leaf-alpha", type=float, default=0.45,
                         help="opacity of the leaves in the main view, so the robot shows through")
     parser.add_argument("--style", choices=sorted(STYLES), default="lines")
+    parser.add_argument("--explore", action="store_true",
+                        help="the robot maps the tree's outline and chooses its own photo positions")
     parser.add_argument("--orbits", type=float, default=1.0, help="turns of the camera per 100 s simulated")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
     robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
+    explorer = None
+    if args.explore:
+        points, scenery, tree, explorer = explore_setup(robot, controller, terrain, task, nav,
+                                                        planner, tree[0])
     width, height = args.size
     inset_size = (width // 3 // 2 * 2, height // 3 // 2 * 2)
     out = Path(args.out)
@@ -98,7 +123,7 @@ def main(argv: list[str] | None = None) -> None:
     kind = terrain.params.kind
     detail = {"ridged": f"ridges {100 * terrain.params.ridge_height:g} cm", "orchard": "random orchard ground",
               "hose": "flat ground with a hose", "flat": "flat ground"}[kind]
-    label = f"{args.robot}, {detail}" + ("" if kind == "flat" else f", seed {args.seed}")
+    label = f"{args.robot}{' exploring' if args.explore else ''}, {detail}" + ("" if kind == "flat" else f", seed {args.seed}")
     label += f", leaf density {args.leaf_density:g}"
 
     camera = mujoco.MjvCamera()
@@ -144,6 +169,9 @@ def main(argv: list[str] | None = None) -> None:
         model.geom_rgba[state["leaves"], 3] = 1.0 if style.get("wireframe") else args.leaf_alpha
         state["main"].update_scene(data, camera)
         set_scene_flags(state["main"].scene, style)
+        if explorer is not None:
+            explorer.draw(state["main"].scene, terrain.height, style.get("leaf_outside", (0.5, 0.5, 0.5)),
+                          style["trail"])
         add_trail(state["main"].scene, trail, style["trail"])
         reveal.draw(state["main"].scene, data, style["trail"])
         frame = Image.fromarray(state["main"].render())
@@ -164,8 +192,14 @@ def main(argv: list[str] | None = None) -> None:
                   fill=style["text"], font=font)
         done = sum(s["reached"] for s in stops)
         draw.text((14, 12), label, fill=style["text"], font=font)
-        draw.text((14, 12 + line), f"t = {t:5.1f} s   photos {done}/{len(points)}   {args.speed:g}x speed",
+        total = f"/{len(points)}" if explorer is None else ""
+        draw.text((14, 12 + line), f"t = {t:5.1f} s   photos {done}{total}   {args.speed:g}x speed",
                   fill=style["text"], font=font)
+        if explorer is not None:
+            left = len(explorer.frontier())
+            status = (f"mapping the tree's outline: {left} open edges left" if left
+                      else "the tree's outline is closed")
+            draw.text((14, 12 + 2 * line), status, fill=style["text"], font=font)
         n = reveal.counts
         rows = ((style.get("leaf_outside", style["text"]),
                  f"leaf undersides seen from outside the crown: {n['leaves_outside_pct']:.0f} %"),
@@ -186,7 +220,8 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         results = simulate(robot, controller, terrain, points, task, nav, on_frame=on_frame,
-                           scenery=scenery, planner=planner, build_options={"look": style["look"]})
+                           scenery=scenery, planner=planner, build_options={"look": style["look"]},
+                           explorer=explorer)
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
         failed = [name for name, ok in results["validity"]["checks"].items() if not ok]
         print("validity: " + ("all checks passed" if not failed else "FAILED " + ", ".join(failed)))
