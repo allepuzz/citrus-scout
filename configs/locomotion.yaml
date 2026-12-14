@@ -36,6 +36,12 @@ robots:
     drive:
       max_speed: 0.5           # m/s
       max_yaw_rate: 1.0        # rad/s
+  steer_rover:               # four steered wheels; other values are the defaults in locomotion/
+    params:
+      total_mass: 13.5         # four steering servos and forks more than the rover
+    drive:
+      max_speed: 0.5           # m/s
+      max_yaw_rate: 1.0        # rad/s
   hexapod:
     params:
       total_mass: 12.0
