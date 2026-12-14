@@ -1,8 +1,9 @@
-"""Controllers. Both take a velocity command in the chassis frame.
+"""Controllers. All take a velocity command in the chassis frame.
 
-None uses terrain feedback: the rovers set wheel speeds and angles, the hexapod plays a
-fixed tripod gait through inverse kinematics. Only the go-to-point rule in
-``navigate`` reads the robot pose, and it reads the simulator's true pose.
+The rovers set wheel speeds and angles and the hexapod plays a fixed tripod gait
+through inverse kinematics, with no terrain feedback. ``HexapodTouchController`` is
+the exception: it reads a switch in each foot and the body's tilt. The go-to-point
+rule in ``navigate`` reads the simulator's true pose.
 """
 
 from __future__ import annotations
@@ -168,6 +169,98 @@ class HexapodController:
         reach = self.gait.max_joint_rate * dt
         self.joints = self.joints + np.clip(wanted - self.joints, -reach, reach)
         return self.joints.copy()
+
+
+@dataclass(frozen=True)
+class TouchGaitParams(GaitParams):
+    """The tripod gait with a contact switch in each foot and the body's tilt."""
+
+    step_height: float = 0.10  # foot lift above the highest ground any foot stands on [m]
+    lift_frac: float = 0.6  # share of the swing spent lifting; the rest is coming down
+    descend_rate: float = 0.7  # how fast a foot comes down looking for the ground [m/s]
+    search_depth: float = 0.12  # how far below its flat-ground height a foot may reach [m]
+    max_raise: float = 0.15  # how far above it a foot may stand [m]
+    level_gain: float = 1.5  # how fast the body is levelled [1/s]
+    max_level: float = 0.08  # most that levelling may move a foot [m]
+    height_gain: float = 3.0  # how fast the body returns to its height over its feet [1/s]
+    wait_for_ground: float = 0.3  # longest the gait waits for landing feet to touch [s]
+
+
+class HexapodTouchController(HexapodController):
+    """The same tripod gait, with three reflexes that use the ground.
+
+    A swinging foot comes down until its switch closes, and stays at that
+    height while it stands. A standing foot whose switch opens reaches down
+    until it closes again. The body is levelled by a plane of foot heights that
+    grows against the measured tilt. Nothing is learnt.
+    """
+
+    def __init__(self, robot: HexapodParams, gait: TouchGaitParams | None = None):
+        super().__init__(robot, gait or TouchGaitParams())
+        self.z = np.zeros(6)  # each foot's height above its flat-ground height
+        self.swinging = np.zeros(6, dtype=bool)
+        self.lift_from, self.top = np.zeros(6), np.zeros(6)
+        self.plane = np.zeros(2)  # levelling: foot height per metre along x and y
+        self.contact = np.ones(6, dtype=bool)
+        self.lean = np.zeros(2)  # height gained per metre along the body's x and y
+        self.dt, self.waited = 0.01, 0.0
+
+    def sense(self, contact: np.ndarray, lean: np.ndarray) -> None:
+        """Foot switches (6 booleans) and the body's lean, read before each step."""
+        self.contact, self.lean = np.asarray(contact, dtype=bool), np.asarray(lean, dtype=float)
+
+    def foot_targets(self) -> np.ndarray:
+        g, dt = self.gait, self.dt
+        vx, vy, w = self.command
+        n = self.neutral
+        stride = np.column_stack([vx - w * n[:, 1], vy + w * n[:, 0]]) * g.period / 2
+        moving = np.linalg.norm(stride, axis=1).max() > 0.002
+        ph = (self.phase + self.leg_phase) % 1.0
+        stance = (ph < 0.5) | ~moving  # standing still, every foot stands
+        u = np.where(ph < 0.5, ph / 0.5, (ph - 0.5) / 0.5)
+        feet = n.copy()
+        feet[:, :2] += stride * np.where(ph < 0.5, 0.5 - u, -0.5 + u)[:, None]
+
+        down = g.descend_rate * dt
+        for i in range(6):
+            if stance[i]:
+                self.swinging[i] = False
+                if not self.contact[i]:
+                    self.z[i] -= down  # reach for the ground
+                continue
+            if not self.swinging[i]:
+                self.swinging[i] = True
+                self.lift_from[i] = self.z[i]
+                ground = self.z[stance & self.contact]
+                self.top[i] = max(ground.max() if ground.size else 0.0, self.z[i], 0.0) + g.step_height
+            if u[i] < g.lift_frac:
+                s = (1 - np.cos(np.pi * u[i] / g.lift_frac)) / 2
+                self.z[i] = self.lift_from[i] + (self.top[i] - self.lift_from[i]) * s
+            elif not self.contact[i]:
+                self.z[i] -= down
+        standing = stance & self.contact
+        if standing.sum() >= 3:
+            # A corner that is high has its foot raised towards the body, which lowers it.
+            self.plane += g.level_gain * dt * self.lean
+            reach = np.abs(n[:, :2]).max(axis=0)
+            self.plane = np.clip(self.plane, -g.max_level / reach, g.max_level / reach)
+            self.z -= g.height_gain * dt * self.z[standing].mean()
+        self.z = np.clip(self.z, -g.search_depth, g.max_raise + g.step_height)
+        feet[:, 2] = np.minimum(n[:, 2] + self.z + n[:, :2] @ self.plane, -0.03)
+        return feet
+
+    def step(self, command: np.ndarray, dt: float) -> np.ndarray:
+        self.dt = dt
+        # The gait clock stops just before the tripods change over until the landing feet
+        # have touched, so the standing feet are not lifted off with nothing under the others.
+        ph = (self.phase + self.leg_phase) % 1.0
+        landing = self.swinging & (ph > 0.97)
+        if landing.any() and not self.contact[landing].all() and self.waited < self.gait.wait_for_ground:
+            self.waited += dt
+            self.phase -= dt / self.gait.period  # undone by the step below
+        elif not landing.any():
+            self.waited = 0.0
+        return super().step(command, dt)
 
 
 def navigate(controller, nav: NavParams, xy: np.ndarray, yaw: float, target: np.ndarray,

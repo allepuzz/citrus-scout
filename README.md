@@ -27,7 +27,7 @@ uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.ya
 uv run python analysis/fig_locomotion.py results/locomotion_orchard.jsonl
 
 # Exploring robot: nearest edge against most valuable photo
-uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover --seeds 3 4 5 --choose value
+uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover hexapod --seeds 3 4 5 --choose value
 
 # One run as a video, or in a 3D window
 uv run --group locomotion python -m locomotion.render configs/locomotion_orchard.yaml --robot rover --explore --out videos/rover_explore0.mp4
@@ -82,17 +82,21 @@ Task: visit 20 photo points under one tree and stop at each.
 
 No photo grid: the robot maps the tree's outline from its own photos and stops
 when it is closed. Two rules, nothing learnt: nearest open edge, or the photo
-worth most. Mean of 3 grounds, leaf density 4, 12 723 leaves.
+worth most. It drops a goal after 6 s without getting nearer. Mean of 3
+grounds, leaf density 4, 12 723 leaves.
 
-| Robot | Rule | Undersides added, 10 photos | 20 photos | Photos in all | Route time s |
-|---|---|---|---|---|---|
-| rover | nearest | 667 | 1242 | 26 | 161 |
-| rover | value | 714 | 1490 | 30 | 170 |
-| steer_rover | nearest | 551 | 1178 | 31 | 685 |
-| steer_rover | value | 804 | 1541 | 37 | 777 |
+| Robot | Rule | Undersides added, 10 photos | 20 photos | Photos | Goals dropped | Route time s |
+|---|---|---|---|---|---|---|
+| rover | nearest | 667 | 1253 | 26 | 1 | 155 |
+| rover | value | 762 | 1493 | 36 | 3 | 210 |
+| steer_rover | nearest | 550 | 1193 | 30 | 1 | 97 |
+| steer_rover | value | 817 | 1566 | 37 | 0 | 109 |
+| hexapod | nearest | 587 | 1289 | 29 | 18 | 331 |
+| hexapod | value | 799 | 1337 | 27 | 65 | 317 |
 
-- Choosing by value adds 20 to 30 % more undersides in the first 20 photos.
-- The value given to a photo beforehand follows what it brings: correlation 0.72.
+- Choosing by value adds 19 to 31 % more undersides in the first 20 photos on wheels.
+- The hexapod drops many goals at rings and furrows; on one ground it stopped after 12 photos.
+- The value given to a photo beforehand follows what it brings: correlation 0.71.
 - Three grounds only, so no intervals. The value rule was chosen after seeing results.
 - Tree against sky is read from the true tree, with no error.
 

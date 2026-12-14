@@ -36,7 +36,8 @@ METRICS = [  # key in results, column, axis label, scale
     ("energy_per_m_J", "energy_per_m_J", "energy per metre [J/m]", 1.0),
     ("moving_rms_omega_deg_s", "moving_omega_deg_s", "camera rotation while moving, RMS [deg/s]", 1.0),
 ]
-COLOURS = {"rover": "#D55E00", "steer_rover": "#E69F00", "hexapod": "#0072B2"}
+COLOURS = {"rover": "#D55E00", "steer_rover": "#E69F00", "hexapod": "#0072B2",
+           "hexapod_touch": "#56B4E9"}
 
 
 def load_latest_run(path: Path) -> list[dict]:
