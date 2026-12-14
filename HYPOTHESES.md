@@ -223,3 +223,28 @@ the first addendum of this date. The first run stays in the README.
 - Rigid ground and rigid obstacles. No mud, loose soil, grass or weeds.
 - The planner knows the map exactly. A real robot would have to perceive it.
 - Exploratory: no thresholds, nothing to confirm or refute.
+
+---
+
+## Addendum, 2026-12-14: exploring robot, third robot, date
+
+Written **after** the first exploring runs of 2026-12-13, so nothing here
+predates its results. Exploratory, no thresholds.
+
+- **Date.** The author moved the final date to **2026-12-31** on 2026-12-12.
+- **Third robot.** `steer_rover`, four independently steered wheels, 13.5 kg
+  against 12 kg. It joins both comparisons; task and metrics do not change.
+- **Robot models.** Every degree of freedom is a joint with its own motor.
+  Motor torque falls linearly to zero at top speed. Each run is checked for
+  physical validity (`locomotion/validity.py`).
+- **Exploring robot.** No photo grid is given. The robot maps tree and sky on
+  a ground grid from its own photos and stops when the outline is closed.
+  Two fixed rules, nothing learnt: go to the nearest open edge, or go where a
+  photo is worth most for the distance.
+- **Photo value.** Share of the photo's footprint known to be under the tree,
+  halved for each earlier photo that covered the same cell.
+- **Measure.** Leaf undersides hidden from outside the crown that each photo
+  is the first to see, at leaf density 4.
+- **Limits.** Tree against sky is read by ray casting on the true tree, with
+  no error. Two other ways of valuing a photo were tried and dropped before
+  this one, so the value was chosen with the results in view.
