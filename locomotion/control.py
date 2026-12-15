@@ -179,6 +179,7 @@ class TouchGaitParams(GaitParams):
     lift_frac: float = 0.6  # share of the swing spent lifting; the rest is coming down
     descend_rate: float = 0.7  # how fast a foot comes down looking for the ground [m/s]
     search_depth: float = 0.12  # how far below its flat-ground height a foot may reach [m]
+    reach_rate: float = 0.25  # how fast a standing foot that lost the ground reaches for it [m/s]
     max_raise: float = 0.15  # how far above it a foot may stand [m]
     level_gain: float = 1.5  # how fast the body is levelled [1/s]
     max_level: float = 0.08  # most that levelling may move a foot [m]
@@ -226,7 +227,7 @@ class HexapodTouchController(HexapodController):
             if stance[i]:
                 self.swinging[i] = False
                 if not self.contact[i]:
-                    self.z[i] -= down  # reach for the ground
+                    self.z[i] -= g.reach_rate * dt  # reach for the ground
                 continue
             if not self.swinging[i]:
                 self.swinging[i] = True
@@ -244,7 +245,11 @@ class HexapodTouchController(HexapodController):
             self.plane += g.level_gain * dt * self.lean
             reach = np.abs(n[:, :2]).max(axis=0)
             self.plane = np.clip(self.plane, -g.max_level / reach, g.max_level / reach)
-            self.z -= g.height_gain * dt * self.z[standing].mean()
+        # Bring the body back to its height over the feet it stands on. With few feet
+        # down, the feet meant to stand count too, or reaching legs would lift the
+        # body onto stilts.
+        over = standing if standing.sum() >= 3 else stance
+        self.z -= g.height_gain * dt * self.z[over].mean()
         self.z = np.clip(self.z, -g.search_depth, g.max_raise + g.step_height)
         feet[:, 2] = np.minimum(n[:, 2] + self.z + n[:, :2] @ self.plane, -0.03)
         return feet

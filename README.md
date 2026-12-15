@@ -21,13 +21,13 @@ uv run python -m undercanopy.run configs/leaf_sweep.yaml --out results/leaf_swee
 uv run python analysis/fig_leaves.py
 
 # Robot comparison: tidy terrains, then random orchard ground
-uv run --group locomotion python -m locomotion.run configs/locomotion.yaml
+uv run --group locomotion python -m locomotion.run configs/locomotion.yaml --jobs 8
 uv run python analysis/fig_locomotion.py
-uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.yaml --out results/locomotion_orchard.jsonl
+uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.yaml --out results/locomotion_orchard.jsonl --jobs 8
 uv run python analysis/fig_locomotion.py results/locomotion_orchard.jsonl
 
 # Exploring robot: nearest edge against most valuable photo
-uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover hexapod --seeds 3 4 5 --choose value
+uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover hexapod hexapod_touch --seeds 3 4 5 --choose value
 
 # One run as a video, or in a 3D window
 uv run --group locomotion python -m locomotion.render configs/locomotion_orchard.yaml --robot rover --explore --out videos/rover_explore0.mp4
@@ -63,7 +63,7 @@ in [h1_summary.csv](analysis/tables/h1_summary.csv).
 
 ## Robots
 
-All three are invented for this study. One joint and one motor per degree of
+All four are invented for this study. One joint and one motor per degree of
 freedom, a mass budget per part, and a validity check on every run.
 
 | Robot | Mass | Moves by |
@@ -71,6 +71,7 @@ freedom, a mass budget per part, and a validity check on every run.
 | `rover` | 12 kg | four wheels, skid steering, rocker per side |
 | `steer_rover` | 13.5 kg | four wheels, each steered on its own kingpin |
 | `hexapod` | 12 kg | 18 servos, fixed tripod gait, no contact sensing |
+| `hexapod_touch` | 12 kg | the same body; feet feel the ground and the body is levelled |
 
 Task: visit 20 photo points under one tree and stop at each.
 
