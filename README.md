@@ -75,9 +75,50 @@ freedom, a mass budget per part, and a validity check on every run.
 
 Task: visit 20 photo points under one tree and stop at each.
 
-@@TIDY@@
+### Tidy terrains
 
-@@ORCHARD@@
+Points reached % and, after the dot, camera tilt at the shutter in degrees.
+Ten seeds per terrain, flat is one run. All 164 runs pass the validity check.
+
+| Terrain | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| flat | 100 · 0.0 | 100 · 0.0 | 100 · 0.2 | 100 · 0.0 |
+| hose, 16 mm | 100 · 0.1 | 100 · 0.1 | 100 · 0.2 | 100 · 0.0 |
+| ridges 5 cm | 100 · 4.0 | 100 · 4.0 | 100 · 0.2 | 100 · 1.8 |
+| ridges 10 cm | 100 · 8.0 | 100 · 8.2 | 100 · 0.4 | 84 ± 18 · 3.8 |
+| ridges 15 cm | 100 · 12.1 | 100 · 11.9 | 96 ± 10 · 0.8 | 4 ± 6 · 4.7 |
+
+![Robots on tidy terrains](analysis/figures/fig_locomotion.png)
+
+- The blind hexapod fails on tall ridges and tips over on 4 of 10 at 15 cm.
+- With foot contact and levelling the same body crosses them and shoots level.
+- The rovers reach everything but shoot tilted by the slope they stand on.
+
+All metrics: [locomotion_summary.csv](analysis/tables/locomotion_summary.csv).
+
+### Random orchard ground
+
+Twenty random grounds: rough soil, basin rings, beds, furrows, stones, sticks,
+hoses and loose lemons. Each leg is planned with A* on the true map.
+
+| | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| Points reached % | 77 ± 5 | 72 ± 7 | 77 ± 5 | 64 ± 12 |
+| Reached, among points with a path % | 100 ± 0 | 94 ± 7 | 99.7 ± 0.6 | 82 ± 14 |
+| Route time s | 51 ± 3 | 134 ± 69 | 117 ± 11 | 246 ± 116 |
+| Tilt at shutter deg | 7.6 ± 1.4 | 8.1 ± 1.4 | 1.2 ± 0.3 | 6.8 ± 1.3 |
+| Energy J/m | 39 ± 1 | 154 ± 73 | 435 ± 11 | 361 ± 22 |
+
+![Robots on random orchard ground](analysis/figures/fig_locomotion_orchard.png)
+
+- About 23 % of the points have no path: a stone sits too close. Same for all robots.
+- Paired by ground, feeling the ground gains the hexapod 13.5 ± 10.4 points.
+- The steered rover reaches every point that has a path, fastest and cheapest.
+- Legs cost 3 to 11 times the energy per metre of wheels.
+- 3 of 80 runs fail the validity check for sinking into the ground (one `rover`, one of each hexapod). The `rover` tipped over on one ground.
+- The touch controller's constants were tuned on orchard grounds 0 to 7, which are among these twenty.
+
+All metrics: [locomotion_orchard_summary.csv](analysis/tables/locomotion_orchard_summary.csv).
 
 ## Exploring robot
 
@@ -94,9 +135,11 @@ grounds, leaf density 4, 12 723 leaves.
 | steer_rover | value | 817 | 1566 | 37 | 0 | 109 |
 | hexapod | nearest | 587 | 1289 | 29 | 18 | 331 |
 | hexapod | value | 799 | 1337 | 27 | 65 | 317 |
+| hexapod_touch | nearest | 528 | 1152 | 27 | 1 | 177 |
+| hexapod_touch | value | 841 | 1576 | 38 | 2 | 271 |
 
-- Choosing by value adds 19 to 31 % more undersides in the first 20 photos on wheels.
-- The hexapod drops many goals at rings and furrows; on one ground it stopped after 12 photos.
+- Choosing by value adds 19 to 37 % more undersides in the first 20 photos, except for the blind hexapod.
+- The blind hexapod drops many goals at rings and furrows; the one that feels the ground drops 1 or 2.
 - The value given to a photo beforehand follows what it brings: correlation 0.71.
 - Three grounds only, so no intervals. The value rule was chosen after seeing results.
 - Tree against sky is read from the true tree, with no error.
