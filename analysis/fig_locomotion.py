@@ -102,7 +102,7 @@ def main() -> None:
         ax.set_xticks(x, order, rotation=20, ha="right", fontsize=8)
         ax.set_title(label, fontsize=10)
         ax.grid(axis="y", alpha=0.3)
-    axes[0][0].legend()
+    axes[1][0].legend(loc="upper left", fontsize=8)  # the one panel with room for it
     fig.suptitle("Robots on the photo route (mean over seeds, 95 % CI)")
     fig.tight_layout()
     fig.savefig(ROOT / "analysis" / "figures" / f"fig_{src.stem}.png", dpi=150)

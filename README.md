@@ -114,7 +114,7 @@ hoses and loose lemons. Each leg is planned with A* on the true map.
 - About 23 % of the points have no path: a stone sits too close. Same for all robots.
 - Paired by ground, feeling the ground gains the hexapod 13.5 ± 10.4 points.
 - The steered rover reaches every point that has a path, fastest and cheapest.
-- Legs cost 3 to 11 times the energy per metre of wheels.
+- Legs cost 2 to 11 times the energy per metre of wheels.
 - 3 of 80 runs fail the validity check for sinking into the ground (one `rover`, one of each hexapod). The `rover` tipped over on one ground.
 - The touch controller's constants were tuned on orchard grounds 0 to 7, which are among these twenty.
 
