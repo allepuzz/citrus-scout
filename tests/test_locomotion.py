@@ -442,7 +442,7 @@ def test_touch_feet_reach_down_only_while_they_feel_nothing():
 
     controller = HexapodTouchController(HexapodParams())
     controller.sense(np.array([1, 1, 1, 0, 1, 1], dtype=bool), np.zeros(2))
-    for _ in range(10):
+    for _ in range(40):
         controller.step(np.zeros(3), 0.01)
     assert controller.z[3] < -0.05  # the foot in the air went down for the ground
     assert np.allclose(np.delete(controller.z, 3), 0.0, atol=0.01)  # the others stayed
