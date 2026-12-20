@@ -1,0 +1,48 @@
+# Milestone 1: how much fruit each view set sees, swept over leaf density and
+# over the share of fruit in the crown interior. 30 random trees per point.
+# Omitted parameters keep the defaults in undercanopy/tree.py, camera.py and
+# visibility.py.
+seeds:
+  start: 0
+  count: 30
+
+tree:
+  n_fruits: 150
+  leaf_shell_frac: 0.5
+
+# Intrinsics shared by every camera, including the aerial ones.
+camera:
+  hfov_deg: 66.0   # Raspberry Pi Camera Module 3, standard lens
+  width: 4608
+  height: 2592
+
+views:
+  aerial:
+    altitude: 10.0      # m above ground
+    n_oblique: 4
+    oblique_deg: 45.0
+  exterior:
+    standoff: 2.5       # m outside the drip line
+    camera_height: 1.5
+    n_views: 8
+  undercanopy:
+    camera_height: 0.3  # m above ground
+    spacing: 0.6        # grid pitch
+    edge_margin: 0.2    # keep this far inside the drip line
+    trunk_clearance: 0.3
+
+# Upward photo next to the trunk, used to calibrate leaf density.
+gap_fraction:
+  distance: 0.3   # from the trunk axis
+  camera_height: 0.3
+  n_azimuth: 4
+  grid: [96, 54]
+
+visibility:
+  min_diameter_px: 16.0
+  min_visible_frac: 0.3
+  n_samples: 32
+
+sweep:
+  leaf_area_density: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0]   # m^2/m^3
+  fruit_interior_frac: [0.2, 0.5, 0.8]
