@@ -277,8 +277,8 @@ watching the open-loop hexapod rock on a ridge without advancing.
 
 ## Addendum, 2026-12-20: grounds the touch controller has not seen
 
-Written before any run on orchard grounds 20 to 39. No result file holds a
-seed above 19.
+Written before any run on orchard grounds 20 to 39. No locomotion result file
+holds a seed above 19; the leaf sweeps use seeds up to 29, but for trees only.
 
 - **Why.** The constants of `hexapod_touch` were tuned on orchard grounds 0 to
   7, which are among the twenty it was then compared on.
