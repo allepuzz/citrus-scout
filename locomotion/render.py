@@ -32,6 +32,11 @@ from .sim import TaskParams, simulate
 from .style import STYLES, apply_style, set_scene_flags
 
 
+def random_seed() -> int:
+    """A fresh seed, small enough to read in a caption and type back in."""
+    return int(np.random.default_rng().integers(1000, 10000))
+
+
 def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_density: float):
     """Everything ``simulate`` needs for one rendered run, scenery included."""
     robot, controller = make_robot(robot_name, cfg["robots"].get(robot_name))  # defaults if not in the config
@@ -93,7 +98,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("config")
     parser.add_argument("--robot", required=True)
     parser.add_argument("--terrain", type=int, default=0)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=None,
+                        help="ground and tree; a new one is drawn each time if not given")
     parser.add_argument("--out", required=True)
     parser.add_argument("--max-time", type=float, default=None, help="cut after this many simulated seconds")
     parser.add_argument("--speed", type=float, default=3.0, help="playback speed-up")
@@ -111,6 +117,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
+    if args.seed is None:
+        args.seed = random_seed()
+        print(f"seed {args.seed}")
     robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     explorer = None
@@ -126,7 +135,7 @@ def main(argv: list[str] | None = None) -> None:
     kind = terrain.params.kind
     detail = {"ridged": f"ridges {100 * terrain.params.ridge_height:g} cm", "orchard": "random orchard ground",
               "hose": "flat ground with a hose", "flat": "flat ground"}[kind]
-    label = f"{args.robot}{' exploring' if args.explore else ''}, {detail}" + ("" if kind == "flat" else f", seed {args.seed}")
+    label = f"{args.robot}{' exploring' if args.explore else ''}, {detail}, seed {args.seed}"
     label += f", leaf density {args.leaf_density:g}"
 
     camera = mujoco.MjvCamera()
