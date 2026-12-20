@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> None:
         add_trail(state["main"].scene, trail, style["trail"])
         reveal.draw(state["main"].scene, data, style["trail"])
         frame = Image.fromarray(state["main"].render())
+        reveal.overlay(ImageDraw.Draw(frame), state["main"].scene, (width, height))
         model.geom_rgba[state["leaves"], 3] = 1.0
         state["inset"].update_scene(data, "up")
         set_scene_flags(state["inset"].scene, style)
@@ -216,11 +217,17 @@ def main(argv: list[str] | None = None) -> None:
                 (style.get("leaf_found", style["text"]),
                  f"added by the robot's photos: +{n['leaves_found_pct']:.0f} %"),
                 (style.get("fruit_found", style["text"]),
-                 f"hidden lemons found: {n['found']} of {n['total'] - n['outside']}"))
+                 f"hidden lemons found: {n['found']} of {n['total'] - n['outside']}"),
+                (style.get("fruit_found", style["text"]),
+                 f"hidden lemons still to find: {n['hidden']}"))
         for k, (rgb, text) in enumerate(rows):
             colour = tuple(int(255 * c) for c in rgb) if isinstance(rgb[0], float) else rgb
             y = height - 14 - (len(rows) - k) * line
-            draw.ellipse([14, y + line // 4, 14 + line // 2, y + 3 * line // 4], fill=colour)
+            box = [14, y + line // 4, 14 + line // 2, y + 3 * line // 4]
+            if k == len(rows) - 1:  # a ring, as on the tree
+                draw.ellipse(box, outline=colour, width=2)
+            else:
+                draw.ellipse(box, fill=colour)
             draw.text((14 + line, y), text, fill=style["text"], font=font)
         state["n"] += 1
         if as_gif:
