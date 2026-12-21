@@ -342,3 +342,26 @@ run on grounds 0 to 39.
   as a tree planted on a bed is. Rings, furrows and roughness still move the
   camera relative to the tree.
 - **Nothing else changes.**
+
+---
+
+## Addendum, 2026-12-21 (third): shoot when the camera is still
+
+Written **after** the leaves-seen runs on grounds 0 to 39 and after two
+practice grounds outside the study (seeds 101 and 102). Decided by the author
+on seeing them.
+
+- **What was seen.** One second after stopping, the hexapods still turn about
+  2 deg/s on orchard ground, the rovers 0.2. At 1/30 s that blur halves what
+  `hexapod_touch` sees. On the practice grounds the turning falls to about
+  0.2 deg/s after two seconds: it is settling, not a fault of the machine.
+- **New shutter rule, for every robot.** After the stop command the robot
+  waits at least the 1 s of before, then until its gyroscope has read below
+  **0.25 deg/s** for 0.2 s, and at most **5 s**. Then it shoots, still or not.
+- **Why 0.25 deg/s.** It is half a pixel of blur at 1/30 s with this camera.
+- **What does not change.** Robots, controllers, grounds, planner, the
+  measure and its four sets of photographs. The gyroscope is read from the
+  simulator without noise.
+- **Reporting.** Next to the fixed 1 s wait, not instead of it. The wait is
+  part of the route time. Photographs taken at the 5 s limit are counted.
+- **Limit.** The rule and its threshold were chosen with the result in view.
