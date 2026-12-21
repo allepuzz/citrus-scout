@@ -5,6 +5,7 @@
 Uses the most recent run in each file and keeps the files apart. Writes
     analysis/figures/fig_leaves_seen.png
     analysis/tables/leaves_seen_summary.csv
+(``leaves_seen_still`` when every file given ends in ``_still``)
 and prints the table at 0.5 px/mm. Values are percentages of all leaf
 undersides: ``lower`` is what the photographs see, ``hidden`` the part of it
 that the aerial and exterior views do not see. Means over grounds with 95 %
@@ -35,13 +36,21 @@ ALPHA = {"grid": 0.25, "reached": 0.5, "posed": 0.75, "blurred_33ms": 1.0}
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    files = [Path(a) for a in sys.argv[1:]] or [ROOT / "results" / "leaves_seen_orchard.jsonl",
-                                                ROOT / "results" / "leaves_seen_orchard_heldout.jsonl"]
+    files = [Path(a) for a in sys.argv[1:]] or [ROOT / "results" / f"leaves_seen_orchard{part}.jsonl"
+                                                for part in ("", "_heldout")]
     rows, panels = [], []
     for src in files:
         records = load_latest_run(src)
         seeds = sorted({r["seed"] for r in records})
         grounds = f"grounds {seeds[0]} to {seeds[-1]}"
+        if records[0]["run"].get("shutter_wait_s_mean") is not None:
+            for robot in ROBOTS:
+                runs = [r["run"] for r in records if r["robot"] == robot]
+                waits = [x["shutter_wait_s_mean"] for x in runs if x["shutter_wait_s_mean"] is not None]
+                print(f"{grounds}, {robot}: wait before the shutter {mean_ci(waits)[0]:.2f} s, "
+                      f"route {mean_ci([x['route_time_s'] for x in runs])[0]:.0f} s, "
+                      f"{sum(x['n_not_still'] for x in runs)} of {sum(x['n_reached'] for x in runs)} "
+                      "photographs taken at the time limit")
         cells = defaultdict(dict)  # (density, robot, set, threshold, what) -> {seed: percent}
         for r in records:
             for density, d in r["leaves"].items():
@@ -63,7 +72,8 @@ def main() -> None:
                 outside[density][r["seed"]] = 100 * d["outside"][SHOWN]
         panels += [(grounds, density, outside[density]) for density in sorted(outside, key=float)]
 
-    out = ROOT / "analysis" / "tables" / "leaves_seen_summary.csv"
+    still = "_still" if all(f.stem.endswith("_still") for f in files) else ""
+    out = ROOT / "analysis" / "tables" / f"leaves_seen{still}_summary.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
@@ -101,7 +111,7 @@ def main() -> None:
     axes[0][0].set_ylabel(f"hidden undersides found at {SHOWN} px/mm\n[% of all leaves]")
     axes[0][-1].legend(title="photographs", fontsize=8, title_fontsize=8, loc="upper right")
     fig.tight_layout()
-    target = ROOT / "analysis" / "figures" / "fig_leaves_seen.png"
+    target = ROOT / "analysis" / "figures" / f"fig_{out.stem.removesuffix('_summary')}.png"
     fig.savefig(target, dpi=160)
     print(f"\nwrote {out.relative_to(ROOT)} and {target.relative_to(ROOT)}")
 
