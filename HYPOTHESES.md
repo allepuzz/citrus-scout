@@ -327,3 +327,18 @@ choices below are the implementer's.
 - **Limits, stated in advance.** The pose is read from the simulator without
   error. No focus, light or rolling-shutter model. One tree shape. Rotation at
   the shutter is already known to be small, so little blur is expected at rest.
+
+---
+
+## Addendum, 2026-12-21 (second): the tree stands on its ground
+
+Written after one practice ground outside the study (seed 100) and before any
+run on grounds 0 to 39.
+
+- **What was seen.** On that ground a raised bed lifts the soil 0.2 to 0.36 m
+  under the tree. With the tree on z = 0 the camera stood above the crown
+  skirt, and that, not tilt, took most of what the photographs lost.
+- **Correction.** The tree is lifted by the height of the ground at the trunk,
+  as a tree planted on a bed is. Rings, furrows and roughness still move the
+  camera relative to the tree.
+- **Nothing else changes.**
