@@ -97,6 +97,16 @@ def test_robot_reaches_points_on_flat_ground_and_is_deterministic(robot):
     assert a == b
 
 
+def test_each_photograph_carries_the_camera_pose():
+    stop = simulate(RoverParams(), None, FLAT, np.array([[0.0, -1.8]]))["stops"][0]
+    rot = np.array(stop["camera_rot"])  # rows: image right, image down, optical axis
+    assert np.allclose(rot @ rot.T, np.eye(3), atol=1e-9) and np.linalg.det(rot) > 0
+    assert rot[2] == pytest.approx([0.0, 0.0, 1.0], abs=0.01)  # looking straight up
+    assert rot[0] == pytest.approx([0.0, 1.0, 0.0], abs=0.05)  # the robot drove along +y
+    assert stop["camera_pos"] == pytest.approx([0.0, -1.8, RoverParams().camera_height], abs=0.11)
+    assert 0.0 <= stop["peak_speed_m_s"] < 0.01
+
+
 def test_hexapod_walks_sideways_without_turning():
     robot = HexapodParams()
     model, data = build(robot, FLAT, START, 0.0)

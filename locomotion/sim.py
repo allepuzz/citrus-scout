@@ -115,6 +115,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     else:
         controller = HexapodController(robot, controller_params)
     chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
+    camera = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "camera")
+    velocity = np.zeros(6)  # of the camera, angular then linear
     act_dof = model.jnt_dofadr[model.actuator_trnid[:, 0]]
     substeps = int(round(task.control_dt / task.timestep))
     clearance = terrain.params.trunk_radius + robot.half_width + task.trunk_margin
@@ -244,8 +246,16 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         if reached:
             for _ in range(int(round(task.settle_time / task.control_dt))):
                 xy, yaw, tilt, _ = advance(zero)
-            window = [advance(zero) for _ in range(int(round(task.shutter_window / task.control_dt)))]
+            window, speed = [], 0.0
+            for _ in range(int(round(task.shutter_window / task.control_dt))):
+                window.append(advance(zero))
+                mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, camera, velocity, 0)
+                speed = max(speed, float(np.linalg.norm(velocity[3:])))
             xy, yaw = window[-1][0], window[-1][1]
+            # The lens: x forward, y left, z up in the chassis, looking along z.
+            stop.update(camera_pos=data.xpos[camera].tolist(),
+                        camera_rot=data.xmat[camera].reshape(3, 3).T.tolist(),
+                        peak_speed_m_s=speed)
             stop.update(peak_omega_deg_s=max(w[3] for w in window),
                         tilt_deg=float(np.mean([w[2] for w in window])),
                         error_m=float(np.linalg.norm(goal - xy)),
