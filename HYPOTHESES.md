@@ -291,3 +291,39 @@ holds a seed above 19; the leaf sweeps use seeds up to 29, but for trees only.
   Exploratory, no thresholds.
 - **Limit, stated in advance.** These are new draws from the same generator,
   not another kind of ground.
+
+---
+
+## Addendum, 2026-12-21: what each robot's photographs see of the leaves
+
+Written before any run of this measure. Already known when writing: points
+reached, tilt and rotation at the shutter on orchard grounds 0 to 39. The
+choices below are the implementer's.
+
+- **Why.** The leaf study takes 20 level photographs, one exactly at each
+  point. The robot study says which points a robot reaches and how it stands
+  there. Neither says how much leaf a robot's own photographs see.
+- **What is added.** Each orchard run is repeated, unchanged, to record the
+  camera at every photograph: position, orientation, and its peak angular and
+  linear speed in the shutter window. The photographs are then cast on a tree.
+- **Tree.** That of the leaf study, tree seed equal to ground seed, at leaf
+  densities **2 and 4**. It stands on z = 0 and does not touch the robot.
+- **Measure.** Share of all leaf undersides seen at threshold T, and the part
+  of it hidden from the aerial and exterior views. T = 0.25, 0.5 and 1.0 px/mm,
+  as in the leaf study.
+- **Four sets of photographs per run**, so the loss can be split:
+  1. `grid`: the 20 level photographs of the leaf study;
+  2. `reached`: the same, only at the points the robot reached;
+  3. `posed`: the robot's real camera at each stop, with its position, height,
+     heading and tilt;
+  4. `blurred`: `posed`, with resolution divided by the blur length in pixels
+     when that is above one.
+- **Blur.** `(angular speed + linear speed / depth) * exposure * focal_px`,
+  taken as the same in every direction, which is an upper bound. Exposure
+  **1/100 s** and **1/30 s**: both are assumptions, not measured under a tree.
+- **Reporting.** Grounds 0 to 19 and 20 to 39 side by side, not pooled. Mean
+  and 95 % Student-t interval over grounds; differences from `grid` paired by
+  ground. Exploratory, no thresholds.
+- **Limits, stated in advance.** The pose is read from the simulator without
+  error. No focus, light or rolling-shutter model. One tree shape. Rotation at
+  the shutter is already known to be small, so little blur is expected at rest.
