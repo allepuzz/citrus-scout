@@ -107,6 +107,17 @@ def test_each_photograph_carries_the_camera_pose():
     assert 0.0 <= stop["peak_speed_m_s"] < 0.01
 
 
+def test_the_shutter_waits_for_a_still_camera_and_not_for_ever():
+    point = np.array([[0.0, -1.8]])
+    plain = simulate(HexapodParams(), None, FLAT, point)
+    assert plain["shutter_wait_s_mean"] == TaskParams().settle_time and plain["n_not_still"] == 0
+    waited = simulate(HexapodParams(), None, FLAT, point, TaskParams(still_rate_deg_s=0.25))
+    stop = waited["stops"][0]
+    assert stop["still"] and 1.0 <= stop["wait_s"] < 5.0 and stop["peak_omega_deg_s"] < 0.25
+    never = simulate(HexapodParams(), None, FLAT, point, TaskParams(still_rate_deg_s=0.0))
+    assert never["stops"][0]["wait_s"] == pytest.approx(5.0) and never["n_not_still"] == 1
+
+
 def test_hexapod_walks_sideways_without_turning():
     robot = HexapodParams()
     model, data = build(robot, FLAT, START, 0.0)

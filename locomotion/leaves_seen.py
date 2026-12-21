@@ -45,7 +45,8 @@ from .sim import TaskParams, simulate
 
 KEYS = {"tree", "leaf_area_density", "camera", "views", "leaves", "exposure_s"}
 SUMMARY = ("n_points", "n_reached", "n_blocked", "tipped_over", "route_time_s",
-           "shutter_tilt_deg_mean", "shutter_peak_omega_deg_s_mean")
+           "shutter_tilt_deg_mean", "shutter_peak_omega_deg_s_mean", "shutter_wait_s_mean",
+           "n_not_still")
 
 
 def stop_camera(stop: dict, intrinsics: dict, ground: float = 0.0) -> Camera:
