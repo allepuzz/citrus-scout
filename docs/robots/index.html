@@ -36,6 +36,7 @@
   .tools { position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 4px; }
   .tools button { background: var(--paper); font-size: 13px; }
   .tools button[aria-pressed="true"] { background: var(--ink); }
+  .tools .gap { width: 10px; }
   .hint { position: absolute; left: 12px; bottom: 10px; right: 12px; margin: 0; color: var(--grey); font-size: 12px;
           pointer-events: none; }
   aside { border-left: 1px solid var(--rule); padding: 14px 16px; overflow-y: auto; min-height: 0; min-width: 0;
@@ -74,6 +75,11 @@
     <button id="axes" aria-pressed="true" title="Show the axis of every joint">All axes</button>
     <button id="reset" title="Put every joint back in its resting position">Reset pose</button>
     <button id="home" title="Put the camera back">Reset view</button>
+    <span class="gap"></span>
+    <button data-mode="stand" aria-pressed="true" title="The robot stands still, to move its joints by hand">Stand</button>
+    <button data-mode="flat" aria-pressed="false" title="A lap round the trunk on flat ground">Flat</button>
+    <button data-mode="ridges" aria-pressed="false" title="The same lap over ridges 10 cm tall, always the same ones">Ridges</button>
+    <button data-mode="rough" aria-pressed="false" title="The same lap on gently uneven ground, one of three at random; press again for another">Rough</button>
   </div>
   <p class="hint" id="hint">Drag to orbit · scroll or pinch to zoom · right-drag to pan · click a part to select its joint · drag the white part to move it</p>
   <div id="failed">This page needs WebGL, which this browser has turned off.</div>
@@ -92,10 +98,13 @@
   <h3>How to read it</h3>
   <p>Each line through the model is the axis of one joint, and the arc around it is how far that joint can turn.
      A part moves only about its own axis and stops at the ends of its arc, as it does in the simulation.</p>
+  <p>Flat, Ridges and Rough play one lap round a tree trunk, recorded from the simulation: the robot's own
+     controller walking or driving it, not an animation.</p>
   <p>The models are drawn from the same data the physics uses. The machines are invented for this study; none exists.</p>
 </aside>
 
 <script src="robots.js"></script>
+<script src="walks.js"></script>
 <script type="module">
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
@@ -235,7 +244,8 @@ function buildRobot(data) {
   }
   const byName = Object.fromEntries(joints.map(j => [j.name, j]));
   for (const j of joints) j.marker = axisMarker(j);
-  return { data, root, joints, byName, meshes };
+  const base = frames[0].frame;  // the chassis: the only part that is free to go anywhere
+  return { data, root, joints, byName, meshes, base, rest: base.position.clone() };
 }
 
 // The axis of a joint: a line through it, and an arc for its travel.
@@ -281,6 +291,99 @@ function setJoint(j, q, follow = true) {
     if (other.q !== want) setJoint(j, j.coupled.offset + j.coupled.ratio * other.q, false);
   }
   dirty = true;
+}
+
+// ------------------------------------------------------------------ walking: a lap recorded from the simulation
+const WALKS = window.WALKS || { grounds: {}, clips: {} };
+// A link can ask for a ground: ?mode=ridges
+let mode = new URLSearchParams(location.search).get("mode") || "stand", walk = null, terrain = null;
+
+function unpack(text) {
+  const raw = atob(text), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Int16Array(bytes.buffer);
+}
+
+// The ground as the videos draw it: ruled lines over a dark surface that hides what is behind it.
+function buildTerrain(g) {
+  const group = new THREE.Group();
+  const z = g.heights || (g.heights = unpack(g.z)), n = g.n, cell = 2 * g.half / (n - 1), every = 4;
+  const at = (i, j) => [-g.half + i * cell, -g.half + j * cell, z[j * n + i] / 1000];
+  const pts = [];
+  for (let a = 0; a < n; a += every)
+    for (let b = 0; b + 1 < n; b++) pts.push(...at(a, b), ...at(a, b + 1), ...at(b, a), ...at(b + 1, a));
+  const lines = new THREE.BufferGeometry();
+  lines.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+  group.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: C.soil })));
+  const surface = new THREE.PlaneGeometry(2 * g.half, 2 * g.half, n - 1, n - 1);
+  const pos = surface.attributes.position;
+  // The plane's rows run from +y down; the heights' rows run from -y up.
+  for (let k = 0; k < pos.count; k++) pos.setZ(k, z[(n - 1 - Math.floor(k / n)) * n + (k % n)] / 1000);
+  group.add(new THREE.Mesh(surface, new THREE.MeshBasicMaterial({ color: C.paper, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })));
+  const [r, h, z0] = g.trunk;
+  const trunk = new THREE.CylinderGeometry(r, r, h, 12).rotateX(Math.PI / 2);
+  const post = new THREE.Mesh(trunk, partMat());
+  post.add(new THREE.LineSegments(new THREE.EdgesGeometry(trunk, 4), new THREE.LineBasicMaterial({ color: C.grey })));
+  post.position.set(0, 0, z0 + h / 2);
+  group.add(post);
+  return group;
+}
+
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+function pose(t) {
+  const { frames, width, count, dt } = walk;
+  const k = Math.min(Math.floor(t / dt), count - 2), f = Math.min(t / dt - k, 1);
+  const a = k * width, b = a + width;
+  const mix = i => frames[a + i] + (frames[b + i] - frames[a + i]) * f;
+  robot.base.position.set(mix(0) / 1000, mix(1) / 1000, mix(2) / 1000);
+  qa.set(frames[a + 4], frames[a + 5], frames[a + 6], frames[a + 3]).normalize();
+  qb.set(frames[b + 4], frames[b + 5], frames[b + 6], frames[b + 3]).normalize();
+  robot.base.quaternion.slerpQuaternions(qa, qb, f);
+  robot.joints.forEach((j, i) => {
+    const from = frames[a + 7 + i] / 10000;
+    let step = frames[b + 7 + i] / 10000 - from;
+    step -= Math.round(step / (2 * Math.PI)) * 2 * Math.PI;  // the short way round, for a wheel
+    j.q = from + step * f;
+    j.pivot.quaternion.setFromAxisAngle(j.axis, j.q);
+    j.marker.userData.hand.rotation.z = j.q;
+  });
+  // The camera keeps the robot in the middle without copying its every bump.
+  const p = robot.base.position;
+  view.target.lerp(new THREE.Vector3(p.x, p.y, p.z), walk.fresh ? 1 : 0.08);
+  walk.fresh = false;
+  placeCamera();
+  angleText();
+}
+
+function setMode(next) {
+  mode = WALKS.clips[robot.data.id] && WALKS.clips[robot.data.id][next] ? next : "stand";
+  for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
+  if (terrain) { scene.remove(terrain); terrain = null; }
+  ground.visible = mode === "stand";
+  $("hint").textContent = mode === "stand"
+    ? "Drag to orbit · scroll or pinch to zoom · right-drag to pan · click a part to select its joint · drag the white part to move it"
+    : "Drag to orbit · scroll or pinch to zoom · click a part to see its joint · Stand to move the joints by hand";
+  if (mode === "stand") {
+    if (!walk) return;  // already standing: leave the pose and the view as they are
+    walk = null;
+    robot.base.position.copy(robot.rest);
+    robot.base.quaternion.identity();
+    for (const j of robot.joints) setJoint(j, j.rest, false);
+    Object.assign(view, { dist: home.dist }); view.target.copy(home.target);
+    placeCamera(); angleText();
+    return;
+  }
+  const clips = WALKS.clips[robot.data.id][mode];
+  let pick = Math.floor(Math.random() * clips.length);
+  if (walk && walk.mode === mode && clips.length > 1 && pick === walk.pick) pick = (pick + 1) % clips.length;  // another ground
+  const clip = clips[pick];
+  terrain = buildTerrain(WALKS.grounds[mode][pick]);
+  scene.add(terrain);
+  walk = { mode, pick, frames: clip.samples || (clip.samples = unpack(clip.data)), width: clip.width, count: clip.frames,
+           dt: clip.dt, t: 0, last: null, fresh: true };
+  if (view.dist < 2.6) view.dist = 3.2;
+  pose(0);
 }
 
 // ------------------------------------------------------------------ selection
@@ -366,6 +469,7 @@ function load(id) {
   $("pick").innerHTML = `<option value="">None</option>` + robot.joints.map(j => `<option value="${j.name}">${j.label}</option>`).join("");
   for (const b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.id === data.id);
   select(null);
+  setMode(mode);
 }
 
 // ------------------------------------------------------------------ pointer: orbit, pick, move a joint
@@ -425,7 +529,7 @@ canvas.addEventListener("pointerdown", e => {
   }
   const found = hit(e);
   const base = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, found };
-  if (found && movesWithSelected(found.object) && e.button === 0) {
+  if (found && movesWithSelected(found.object) && e.button === 0 && !walk) {
     const j = selected;
     const anchor = j.pivot.getWorldPosition(new THREE.Vector3());
     const axis = j.axis.clone().transformDirection(j.frame.matrixWorld).normalize();
@@ -514,12 +618,12 @@ $("pick").addEventListener("change", e => select(robot.byName[e.target.value] ||
 $("axes").addEventListener("click", e => {
   showAxes = !showAxes; e.currentTarget.setAttribute("aria-pressed", showAxes); paint();
 });
-$("reset").addEventListener("click", () => {
-  for (const j of robot.joints) setJoint(j, j.rest, false);
-  angleText();
-});
+$("reset").addEventListener("click", () => setMode("stand"));
+for (const b of document.querySelectorAll("[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
 $("home").addEventListener("click", () => {
-  Object.assign(view, { az: home.az, el: home.el, dist: home.dist }); view.target.copy(home.target); placeCamera();
+  Object.assign(view, { az: home.az, el: home.el, dist: walk ? 3.2 : home.dist });
+  if (!walk) view.target.copy(home.target);
+  placeCamera();
 });
 
 function resize() {
@@ -543,7 +647,14 @@ fromHash();
 resize();
 placeCamera();
 
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop(now => {
+  if (walk) {
+    // A hidden tab stops the clock; on coming back the lap goes on from where it was.
+    if (walk.last !== null) walk.t += Math.min(Math.max(now - walk.last, 0) / 1000, 0.1);
+    walk.last = now;
+    if (walk.t >= (walk.count - 1) * walk.dt) walk.t = 0;
+    pose(walk.t);
+  }
   if (!dirty) return;
   dirty = false;
   renderer.render(scene, camera);
@@ -551,7 +662,7 @@ renderer.setAnimationLoop(() => {
 
 // For checking the page without a mouse.
 window.viewer = { get robot() { return robot; }, select: n => select(robot.byName[n] || null), setJoint: (n, q) => { setJoint(robot.byName[n], q); angleText(); },
-                  view, placeCamera };
+                  view, placeCamera, setMode, get walk() { return walk; }, get mode() { return mode; } };
 </script>
 </body>
 </html>
