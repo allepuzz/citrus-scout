@@ -15,6 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest>=8.0"]
 locomotion = [
+    "imageio-ffmpeg>=0.8.2",
     "mujoco>=4.1.0",
 ]
 
