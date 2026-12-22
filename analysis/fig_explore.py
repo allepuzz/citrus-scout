@@ -27,7 +27,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fig_h1 import ROOT, mean_ci  # noqa: E402
-from fig_locomotion import COLOURS  # noqa: E402
+from fig_locomotion import COLOURS, DRAWN  # noqa: E402
 
 ROBOTS = ("steer_rover", "rover", "hexapod_touch", "hexapod")
 RULES = ("nearest", "value")
@@ -84,13 +84,13 @@ def main() -> None:
 
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.8))
     for ax, (col, label, _) in zip(axes, [COLUMNS[1], COLUMNS[3], COLUMNS[4]]):
-        for i, robot in enumerate(ROBOTS):
+        for i, robot in enumerate(DRAWN):
             for k, rule in enumerate(RULES):
                 r = next(x for x in rows if x["robot"] == robot and x["rule"] == rule)
                 ax.bar(i + (k - 0.5) * 0.38, r[col], 0.36, yerr=r[f"{col}_ci"], capsize=2,
                        color=COLOURS[robot], alpha=0.45 if rule == "nearest" else 1.0,
                        label=rule if i == 0 else None)
-        ax.set_xticks(range(len(ROBOTS)), ROBOTS, rotation=20, ha="right", fontsize=8)
+        ax.set_xticks(range(len(DRAWN)), DRAWN, rotation=20, ha="right", fontsize=8)
         ax.set_title("undersides added in 20 photos [% of leaves]" if col == "added20_pct" else label.lower(),
                      fontsize=10)
         ax.grid(axis="y", alpha=0.3)
