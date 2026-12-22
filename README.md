@@ -176,25 +176,31 @@ Tables: [leaves_seen_summary.csv](analysis/tables/leaves_seen_summary.csv),
 
 No photo grid: the robot maps the tree's outline from its own photos and stops
 when it is closed. Two rules, nothing learnt: nearest open edge, or the photo
-worth most. It drops a goal after 6 s without getting nearer. Mean of 3
-grounds, leaf density 4, 12 723 leaves.
+worth most. It drops a goal after 6 s without getting nearer. Grounds 20 to
+39, leaf density 4, 12 723 leaves. Undersides added are those hidden from
+outside, as a share of all leaves; the ideal grid of 20 photos adds 15 %.
 
-| Robot | Rule | Undersides added, 10 photos | 20 photos | Photos | Goals dropped | Route time s |
+| Robot | Rule | Added, 10 photos % | 20 photos % | Photos | Goals dropped | Route time s |
 |---|---|---|---|---|---|---|
-| rover | nearest | 667 | 1253 | 26 | 1 | 155 |
-| rover | value | 762 | 1493 | 36 | 3 | 210 |
-| steer_rover | nearest | 550 | 1193 | 30 | 1 | 97 |
-| steer_rover | value | 817 | 1566 | 37 | 0 | 109 |
-| hexapod | nearest | 587 | 1289 | 29 | 18 | 331 |
-| hexapod | value | 799 | 1337 | 27 | 65 | 317 |
-| hexapod_touch | nearest | 528 | 1152 | 27 | 1 | 177 |
-| hexapod_touch | value | 841 | 1576 | 38 | 2 | 271 |
+| `steer_rover` | nearest | 4.3 ± 0.3 | 9.5 ± 0.5 | 26 ± 2 | 1.4 ± 1.2 | 77 ± 5 |
+| `steer_rover` | value | 5.9 ± 0.3 | 11.7 ± 0.3 | 38 ± 1 | 2.5 ± 1.1 | 117 ± 5 |
+| `rover` | nearest | 5.2 ± 0.3 | 10.0 ± 0.4 | 25 ± 1 | 1.4 ± 0.7 | 131 ± 10 |
+| `rover` | value | 5.8 ± 0.3 | 10.5 ± 1.5 | 29 ± 6 | 2.0 ± 0.7 | 140 ± 28 |
+| `hexapod_touch` | nearest | 4.7 ± 0.4 | 9.6 ± 0.5 | 25 ± 1 | 0.7 ± 0.4 | 156 ± 7 |
+| `hexapod_touch` | value | 6.1 ± 0.2 | 12.0 ± 0.3 | 38 ± 1 | 6.2 ± 4.6 | 283 ± 41 |
+| `hexapod` | nearest | 4.2 ± 0.6 | 8.5 ± 1.1 | 23 ± 4 | 8.9 ± 4.6 | 170 ± 28 |
+| `hexapod` | value | 5.8 ± 0.4 | 11.5 ± 1.1 | 35 ± 4 | 16.7 ± 8.2 | 312 ± 57 |
 
-- Choosing by value adds 19 to 37 % more undersides in the first 20 photos, except for the blind hexapod.
-- The blind hexapod drops many goals at rings and furrows; the one that feels the ground drops 1 or 2.
-- The value given to a photo beforehand follows what it brings: correlation 0.71.
-- Three grounds only, so no intervals. The value rule was chosen after seeing results.
-- Tree against sky is read from the true tree, with no error.
+![Exploring robot on twenty grounds](analysis/figures/fig_photo_choice_heldout.png)
+
+- Paired by ground, choosing by value adds 2.2 to 3.0 points in the first 20 photos for three robots, and 0.6 ± 1.5 for the `rover`.
+- The `rover` tipped over on 6 of 20 grounds when choosing by value, and on none when going to the nearest edge. Not investigated.
+- Choosing by value takes about 12 more photos and 40 to 140 s longer.
+- The value given to a photo beforehand follows what it brings: correlation 0.70 over 4 595 photos.
+- 4 of 160 runs fail the validity check, all of the blind `hexapod`.
+- The value rule was chosen on grounds 3, 4 and 5 after seeing results; these twenty came later. The tree stands on z = 0 here and the camera is taken as level.
+
+All metrics: [photo_choice_heldout_summary.csv](analysis/tables/photo_choice_heldout_summary.csv).
 
 ## Limits
 
