@@ -78,8 +78,8 @@
     <span class="gap"></span>
     <button data-mode="stand" aria-pressed="true" title="The robot stands still, to move its joints by hand">Stand</button>
     <button data-mode="flat" aria-pressed="false" title="A lap round the trunk on flat ground">Flat</button>
-    <button data-mode="ridges" aria-pressed="false" title="The same lap over ridges 10 cm tall, always the same ones">Ridges</button>
     <button data-mode="rough" aria-pressed="false" title="The same lap on gently uneven ground, one of three at random; press again for another">Rough</button>
+    <button data-mode="ridges" aria-pressed="false" title="The same lap over uneven ridges about 10 cm tall, one of three grounds at random; press again for another">Ridges</button>
   </div>
   <p class="hint" id="hint">Drag to orbit · scroll or pinch to zoom · right-drag to pan · click a part to select its joint · drag the white part to move it</p>
   <div id="failed">This page needs WebGL, which this browser has turned off.</div>
@@ -98,7 +98,7 @@
   <h3>How to read it</h3>
   <p>Each line through the model is the axis of one joint, and the arc around it is how far that joint can turn.
      A part moves only about its own axis and stops at the ends of its arc, as it does in the simulation.</p>
-  <p>Flat, Ridges and Rough play one lap round a tree trunk, recorded from the simulation: the robot's own
+  <p>Flat, Rough and Ridges play one lap round a tree trunk, recorded from the simulation: the robot's own
      controller walking or driving it, not an animation.</p>
   <p>The models are drawn from the same data the physics uses. The machines are invented for this study; none exists.</p>
 </aside>

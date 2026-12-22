@@ -18,7 +18,7 @@ from unittest import mock
 import mujoco
 import numpy as np
 
-from .models import TerrainParams, build, sample_terrain
+from .models import TerrainParams, _smooth_noise, build, sample_terrain
 from .control import NavParams
 from .planner import PlannerParams
 from .run import load_config, make_robot
@@ -143,11 +143,30 @@ LAP_START, LAP_YAW = (-1.4, -1.2), float(np.pi)
 GENTLE = dict(kind="orchard", n_stones=(0, 0), n_branches=(0, 0), n_hoses=(0, 0), n_lemons=(0, 0),
               basin_height=(0.03, 0.06), bed_height=(0.04, 0.08), furrow_depth=(0.03, 0.06),
               start_xy=LAP_START)
-GROUNDS = {"flat": [(dict(kind="flat"), 0)],
-           "ridges": [(dict(kind="ridged", ridge_height=0.10, ridge_wavelength=0.8), 0)],
-           "rough": [(GENTLE, seed) for seed in (1, 2, 3)]}
+GROUNDS = {"flat": [("flat", 0)], "rough": [("rough", seed) for seed in (1, 2, 3)],
+           "ridges": [("ridges", seed) for seed in (4, 5, 6)]}
 EVERY = 7  # control steps per stored frame
 CELL = 0.05  # of the ground drawn on the page [m]
+
+
+def walk_ground(kind: str, seed: int):
+    """The ground of one clip. Ridges are rough soil with ridges of uneven height on it."""
+    if kind == "flat":
+        return sample_terrain(TerrainParams(kind="flat"), seed)
+    if kind == "rough":
+        return sample_terrain(TerrainParams(**GENTLE), seed)
+    terrain = sample_terrain(TerrainParams(**GENTLE, basin_prob=0.0, bed_prob=0.0, furrow_prob=0.0), seed)
+    p, rng = terrain.params, np.random.default_rng(seed)
+    n = terrain.grid.shape[0]
+    ticks = np.linspace(-p.half_extent, p.half_extent, n)
+    xx, yy = np.meshgrid(ticks, ticks)
+    direction, shift = rng.uniform(0, np.pi), rng.uniform(0, 0.8)
+    across = xx * np.cos(direction) + yy * np.sin(direction) + shift
+    tall = 0.10 * np.clip(1 + 0.25 * _smooth_noise(rng, n, p.ridge_cell, 1.0), 0.5, 1.5)  # trough to crest [m]
+    grid = terrain.grid  # changed in place: the terrain itself cannot be reassigned
+    grid += tall / 2 * (1 + np.cos(2 * np.pi * across / 0.8))
+    grid -= grid.min()
+    return terrain
 
 
 def _pack(values: np.ndarray) -> str:
@@ -197,8 +216,8 @@ def export_walks(names: list[str], cfg: dict) -> dict:
     grounds, clips = {}, {name: {} for name in names}
     for kind, variants in GROUNDS.items():
         grounds[kind] = []
-        for params, seed in variants:
-            terrain = sample_terrain(TerrainParams(**params), seed)
+        for name_of_ground, seed in variants:
+            terrain = walk_ground(name_of_ground, seed)
             grounds[kind].append(export_ground(terrain))
             for name in names:
                 clip = record_walk(name, cfg, terrain)
