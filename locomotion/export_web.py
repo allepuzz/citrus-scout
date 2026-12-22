@@ -19,7 +19,7 @@ import mujoco
 import numpy as np
 
 from .models import TerrainParams, _smooth_noise, build, sample_terrain
-from .control import NavParams
+from .control import HexapodController, NavParams
 from .planner import PlannerParams
 from .run import load_config, make_robot
 from .sim import TaskParams, simulate
@@ -207,7 +207,10 @@ def record_walk(name: str, cfg: dict, terrain) -> dict:
         frames.append(np.concatenate([1000 * data.xpos[chassis], 30000 * data.xquat[chassis], 10000 * angles]))
 
     # The lap is driven in the order given, not from the nearest point on.
-    with mock.patch("locomotion.sim.order_points", lambda points, start: np.arange(len(points))):
+    # On the page the hexapod turns to face its way. In the study it holds its heading
+    # and walks sideways or backwards, which measures the same and reads as a mistake.
+    with mock.patch("locomotion.sim.order_points", lambda points, start: np.arange(len(points))), \
+            mock.patch.object(HexapodController, "holonomic", False):
         result = simulate(robot, controller, terrain, LAP, task, NavParams(**cfg.get("nav", {})),
                           on_frame=on_frame, planner=PlannerParams(**cfg.get("planner", {})))
     frames = np.array(frames)
