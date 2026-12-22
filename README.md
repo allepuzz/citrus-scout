@@ -165,7 +165,8 @@ that are hidden from outside and found, at 0.5 px/mm, leaf density 2, grounds
 - Waiting until the gyroscope reads below 0.25 deg/s removes it. The wait grows from 1 s to 1.2 s for `steer_rover` and 2.0 s for `hexapod_touch`.
 - With a still camera the three robots that reach their points see the same. The difference between robots is in getting there.
 - Grounds 0 to 19 and leaf density 4 give the same pattern.
-- Not explained yet: with the longer wait `hexapod_touch` takes 168 s instead of 112 s and reaches slightly fewer points.
+- With the longer wait `hexapod_touch` takes 168 s instead of 112 s. All of it comes from 5 of the 40 grounds, where it wedges against an obstacle and loses every later point: it has no way out.
+- Waiting does not seem to cause that. On 40 further grounds (100 to 139, a side check outside the study) it wedged on one, the same under a 1 s wait, a 2 s wait and the still rule.
 - Exposure times are assumed, blur is an upper bound, and the still rule was chosen after seeing the blur. See [HYPOTHESES.md](HYPOTHESES.md).
 
 Tables: [leaves_seen_summary.csv](analysis/tables/leaves_seen_summary.csv),
