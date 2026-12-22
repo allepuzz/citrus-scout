@@ -34,12 +34,13 @@ ABOUT = {
                     "so the rover points its wheels where it wants to go instead of skidding. "
                     "A differential ties the rockers together: when one goes up the other goes down, "
                     "so all four wheels stay on uneven ground."),
-    "hexapod": ("Hexapod",
-                "Six legs of three servos each: hip yaw, hip pitch and knee. It walks a fixed tripod gait "
+    "hexapod": ("Blind hexapod",
+                "The same body, legs and servos as the hexapod. It walks a fixed tripod gait "
                 "and has no sense of the ground."),
-    "hexapod_touch": ("Hexapod that feels the ground",
-                      "The same body, legs and servos. A contact switch in each foot and the body's tilt "
-                      "let it bring each foot down until it touches and keep the body level."),
+    "hexapod_touch": ("Hexapod",
+                      "Six legs of three servos each: hip yaw, hip pitch and knee. A contact switch in "
+                      "each foot and the body's tilt let it bring each foot down until it touches "
+                      "and keep the body level."),
 }
 
 
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config")
     parser.add_argument("--out", default="docs/robots/robots.js")
-    parser.add_argument("--robots", nargs="+", default=["rover", "steer_rover", "hexapod", "hexapod_touch"],
+    parser.add_argument("--robots", nargs="+", default=["hexapod_touch", "steer_rover", "rover"],
                         help="which robots the page shows, in order")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
