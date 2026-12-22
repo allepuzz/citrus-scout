@@ -88,13 +88,15 @@ def _pose(data: mujoco.MjData, chassis: int):
 
 def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
              task: TaskParams | None = None, nav: NavParams | None = None,
-             on_frame=None) -> dict:
+             on_frame=None, scenery=None) -> dict:
     """Drive the route and return the metrics of HYPOTHESES.md (addendum of 2026-12-12).
 
-    ``on_frame(model, data)`` is called after every control step, for rendering.
+    ``on_frame(model, data, stops)`` is called after every control step, for
+    rendering; ``stops`` is the list of photo stops so far. ``scenery`` is
+    passed to ``build`` and does not change the physics.
     """
     task, nav = task or TaskParams(), nav or NavParams()
-    model, data = build(robot, terrain, task.start_xy, task.start_yaw, task.timestep)
+    model, data = build(robot, terrain, task.start_xy, task.start_yaw, task.timestep, scenery)
     if robot.kind == "rover":
         controller = RoverController(robot, controller_params)
     else:
@@ -106,6 +108,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     route = plan_route(points, np.array(task.start_xy), clearance)
 
     state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
+    stops: list[dict] = []
 
     def advance(command: np.ndarray, moving_log: list | None = None) -> tuple:
         data.ctrl[:] = controller.step(command, task.control_dt)
@@ -123,7 +126,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         if tilt > task.tipped_over_deg:
             state["tipped"] = True
         if on_frame is not None:
-            on_frame(model, data)
+            on_frame(model, data, stops)
         return xy, yaw, tilt, omega
 
     zero = np.zeros(3)
@@ -132,7 +135,7 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     t0, hold_yaw = data.time, yaw
     state.update(energy=0.0, distance=0.0)
 
-    stops, moving_omega = [], []
+    moving_omega = []
     for target, photo in route:
         if state["tipped"]:
             break
