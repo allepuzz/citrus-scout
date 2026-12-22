@@ -187,10 +187,14 @@ def export_ground(terrain) -> dict:
 def record_walk(name: str, cfg: dict, terrain) -> dict:
     """One simulated lap as frames: chassis position [mm], its quaternion and every hinge angle."""
     robot, controller = make_robot(name, cfg["robots"].get(name))
-    task = TaskParams(**{**cfg.get("task", {}), "start_xy": LAP_START, "start_yaw": LAP_YAW})
+    # No photo is taken on the page, so the lap does not stop at its corners.
+    task = TaskParams(**{**cfg.get("task", {}), "start_xy": LAP_START, "start_yaw": LAP_YAW,
+                         "settle_time": 0.0, "still_rate_deg_s": None, "shutter_window": 0.01})
     frames, count = [], [0]
 
     def on_frame(model, data, stops):
+        if data.time < task.warmup:  # the robot settling on the ground is not part of the lap
+            return
         count[0] += 1
         if count[0] % EVERY:
             return
