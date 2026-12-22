@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config")
     parser.add_argument("--out", default="docs/robots/robots.js")
-    parser.add_argument("--robots", nargs="+", default=["steer_rover", "hexapod", "hexapod_touch"],
+    parser.add_argument("--robots", nargs="+", default=["rover", "steer_rover", "hexapod", "hexapod_touch"],
                         help="which robots the page shows, in order")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
