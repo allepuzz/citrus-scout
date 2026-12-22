@@ -142,6 +142,35 @@ The same comparison on grounds 20 to 39, with nothing changed. Planned in
 
 All metrics: [locomotion_orchard_heldout_summary.csv](analysis/tables/locomotion_orchard_heldout_summary.csv).
 
+## What each robot's photographs see
+
+The leaf study assumes 20 level photographs, one exactly at each point. Here
+each robot's own photographs are cast on the tree: only the points it reached,
+with the camera where and how it really stood. Share of all leaf undersides
+that are hidden from outside and found, at 0.5 px/mm, leaf density 2, grounds
+20 to 39. From outside 40 % of the undersides are seen.
+
+| Photographs | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| Ideal grid of 20 | 32.0 ± 0.3 | 32.0 ± 0.3 | 32.0 ± 0.3 | 32.0 ± 0.3 |
+| Level, at the points reached | 26.6 ± 1.3 | 26.5 ± 1.2 | 26.5 ± 1.3 | 23.8 ± 2.4 |
+| The robot's real camera | 24.7 ± 1.6 | 24.3 ± 1.6 | 25.8 ± 1.3 | 21.8 ± 2.7 |
+| Real camera, 1/30 s exposure | 24.4 ± 1.5 | 24.1 ± 1.6 | 13.3 ± 1.5 | 13.9 ± 2.3 |
+| The same, shooting once still | 24.6 ± 1.6 | 24.1 ± 1.7 | 24.3 ± 1.9 | 21.1 ± 2.6 |
+
+![Leaves seen by each robot](analysis/figures/fig_leaves_seen.png)
+
+- Most of the loss is points not reached. Tilt and position cost 1 to 2 points.
+- One second after stopping the hexapods still turn about 2 deg/s, the rovers 0.2. At 1/30 s that blur halves what the hexapods see.
+- Waiting until the gyroscope reads below 0.25 deg/s removes it. The wait grows from 1 s to 1.2 s for `steer_rover` and 2.0 s for `hexapod_touch`.
+- With a still camera the three robots that reach their points see the same. The difference between robots is in getting there.
+- Grounds 0 to 19 and leaf density 4 give the same pattern.
+- Not explained yet: with the longer wait `hexapod_touch` takes 168 s instead of 112 s and reaches slightly fewer points.
+- Exposure times are assumed, blur is an upper bound, and the still rule was chosen after seeing the blur. See [HYPOTHESES.md](HYPOTHESES.md).
+
+Tables: [leaves_seen_summary.csv](analysis/tables/leaves_seen_summary.csv),
+[leaves_seen_still_summary.csv](analysis/tables/leaves_seen_still_summary.csv).
+
 ## Exploring robot
 
 No photo grid: the robot maps the tree's outline from its own photos and stops
@@ -173,6 +202,7 @@ grounds, leaf density 4, 12 723 leaves.
 - Orchard ground is plausible, not measured: every size and probability is a guess.
 - Route times follow from the assumed top speeds.
 - Leaves are flat squares with random orientation; the camera is an ideal pinhole.
+- No focus, light or rolling-shutter model; the gyroscope has no noise.
 - Every parameter and its default lives in `configs/`.
 
 ## Layout
