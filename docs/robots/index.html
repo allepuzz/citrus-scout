@@ -158,13 +158,24 @@ scene.add(ground);
 // ------------------------------------------------------------------ camera: a point on a sphere
 const view = { az: -0.9, el: 0.42, dist: 2.0, target: new THREE.Vector3(0, 0, 0.15) };
 const home = { ...view, target: view.target.clone() };
+// Height of the ground under a point: the flat floor, or the walked ground where there is one.
+let walked = null;  // the ground of the lap being played, if any
+function groundAt(x, y) {
+  const g = walked;
+  if (!g || !g.heights) return 0;
+  const cell = 2 * g.half / (g.n - 1), last = g.n - 1;
+  const i = Math.min(Math.max(Math.round((x + g.half) / cell), 0), last);
+  const j = Math.min(Math.max(Math.round((y + g.half) / cell), 0), last);
+  return g.heights[j * g.n + i] / 1000;
+}
 function placeCamera() {
-  view.el = Math.min(Math.max(view.el, -1.45), 1.5);
+  // The camera stays above the ground: there is nothing to see from under it.
+  view.el = Math.min(Math.max(view.el, 0.03), 1.5);
   view.dist = Math.min(Math.max(view.dist, 0.25), 8);
+  view.target.z = Math.max(view.target.z, groundAt(view.target.x, view.target.y));
   const c = Math.cos(view.el);
-  camera.position.set(view.target.x + view.dist * c * Math.cos(view.az),
-                      view.target.y + view.dist * c * Math.sin(view.az),
-                      view.target.z + view.dist * Math.sin(view.el));
+  const x = view.target.x + view.dist * c * Math.cos(view.az), y = view.target.y + view.dist * c * Math.sin(view.az);
+  camera.position.set(x, y, Math.max(view.target.z + view.dist * Math.sin(view.el), groundAt(x, y) + 0.06));
   camera.lookAt(view.target);
   dirty = true;
 }
@@ -367,7 +378,7 @@ function setMode(next) {
     : "Drag to orbit · scroll or pinch to zoom · click a part to see its joint · Stand to move the joints by hand";
   if (mode === "stand") {
     if (!walk) return;  // already standing: leave the pose and the view as they are
-    walk = null;
+    walk = null; walked = null;
     robot.base.position.copy(robot.rest);
     robot.base.quaternion.identity();
     for (const j of robot.joints) setJoint(j, j.rest, false);
@@ -379,7 +390,8 @@ function setMode(next) {
   let pick = Math.floor(Math.random() * clips.length);
   if (walk && walk.mode === mode && clips.length > 1 && pick === walk.pick) pick = (pick + 1) % clips.length;  // another ground
   const clip = clips[pick];
-  terrain = buildTerrain(WALKS.grounds[mode][pick]);
+  walked = WALKS.grounds[mode][pick];
+  terrain = buildTerrain(walked);
   scene.add(terrain);
   walk = { mode, pick, frames: clip.samples || (clip.samples = unpack(clip.data)), width: clip.width, count: clip.frames,
            dt: clip.dt, t: 0, last: null, fresh: true };
