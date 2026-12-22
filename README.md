@@ -120,6 +120,28 @@ hoses and loose lemons. Each leg is planned with A* on the true map.
 
 All metrics: [locomotion_orchard_summary.csv](analysis/tables/locomotion_orchard_summary.csv).
 
+### Twenty grounds nobody tuned on
+
+The same comparison on grounds 20 to 39, with nothing changed. Planned in
+[HYPOTHESES.md](HYPOTHESES.md) before the run.
+
+| | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| Points reached % | 78 ± 5 | 78 ± 4 | 78 ± 5 | 68 ± 8 |
+| Reached, among points with a path % | 100 ± 0 | 99.4 ± 0.8 | 99.4 ± 1.3 | 87 ± 9 |
+| Route time s | 52 ± 2 | 93 ± 9 | 112 ± 14 | 212 ± 81 |
+| Tilt at shutter deg | 6.7 ± 1.5 | 6.9 ± 1.5 | 1.1 ± 0.4 | 6.2 ± 1.3 |
+| Energy J/m | 39 ± 1 | 105 ± 7 | 432 ± 15 | 356 ± 18 |
+
+![Robots on held-out orchard ground](analysis/figures/fig_locomotion_orchard_heldout.png)
+
+- The order of the robots holds on new grounds.
+- Paired by ground, feeling the ground gains the hexapod 9.8 ± 7.3 points.
+- No robot tipped over. 3 of 80 runs fail the validity check for sinking into the ground (two `rover`, one `hexapod_touch`).
+- New draws from the same generator, not another kind of ground.
+
+All metrics: [locomotion_orchard_heldout_summary.csv](analysis/tables/locomotion_orchard_heldout_summary.csv).
+
 ## Exploring robot
 
 No photo grid: the robot maps the tree's outline from its own photos and stops
