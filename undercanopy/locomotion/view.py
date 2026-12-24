@@ -16,7 +16,7 @@ import mujoco
 import mujoco.viewer
 
 from .render import leaf_geoms, mark_photos, setup
-from .style import STYLES, apply_style
+from .style import STYLES, apply_style, set_scene_flags
 from .run import load_config
 from .sim import simulate
 
@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--leaf-density", type=float, default=2.0)
     parser.add_argument("--leaf-alpha", type=float, default=0.45)
-    parser.add_argument("--style", choices=sorted(STYLES), default="nous")
+    parser.add_argument("--style", choices=sorted(STYLES), default="lines")
     parser.add_argument("--close-after", type=float, default=None,
                         help="close the window after this many simulated seconds (for testing)")
     args = parser.parse_args(argv)
@@ -46,8 +46,17 @@ def main(argv: list[str] | None = None) -> None:
     def on_frame(model, data, stops):
         if state["viewer"] is None:
             apply_style(model, args.style)
-            model.geom_rgba[leaf_geoms(model), 3] = args.leaf_alpha
-            state["viewer"] = mujoco.viewer.launch_passive(model, data)
+            wire = STYLES[args.style].get("wireframe")
+            model.geom_rgba[leaf_geoms(model), 3] = 1.0 if wire else args.leaf_alpha
+            state["viewer"] = mujoco.viewer.launch_passive(model, data, show_left_ui=False,
+                                                           show_right_ui=False)
+            with state["viewer"].lock():
+                # Nothing but the model: no contact points, forces, frames or labels.
+                state["viewer"].opt.flags[:] = 0
+                state["viewer"].opt.flags[mujoco.mjtVisFlag.mjVIS_STATIC] = 1
+                state["viewer"].opt.flags[mujoco.mjtVisFlag.mjVIS_TEXTURE] = 1
+                state["viewer"].opt.geomgroup[3] = 0
+                set_scene_flags(state["viewer"].user_scn, STYLES[args.style])
             cam = state["viewer"].cam
             cam.lookat[:] = [0.0, 0.0, 0.7]
             cam.distance, cam.azimuth, cam.elevation = 7.5, 100.0, -14.0

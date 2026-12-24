@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 import mujoco
 import numpy as np
 
-from .control import HexapodController, NavParams, RoverController, navigate
+from .control import HexapodController, NavParams, RoverController, SteerRoverController, navigate
 from .models import Terrain, build
 from .planner import GridMap, PlannerParams
 
@@ -106,6 +106,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
                         **(build_options or {}))
     if robot.kind == "rover":
         controller = RoverController(robot, controller_params)
+    elif robot.kind == "steer_rover":
+        controller = SteerRoverController(robot, controller_params)
     else:
         controller = HexapodController(robot, controller_params)
     chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
