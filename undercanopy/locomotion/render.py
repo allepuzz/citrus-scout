@@ -23,9 +23,11 @@ from undercanopy.tree import TreeParams, generate_tree
 
 from .control import NavParams
 from .models import TerrainParams, sample_terrain
+from .planner import PlannerParams
 from .run import load_config, make_robot, photo_points
 from .scenery import tree_scenery
 from .sim import TaskParams, simulate
+from .style import STYLES, apply_style
 
 
 def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_density: float):
@@ -33,29 +35,35 @@ def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_densit
     robot, controller = make_robot(robot_name, cfg["robots"][robot_name])
     terrain = sample_terrain(TerrainParams(**cfg["terrains"][terrain_index]), seed)
     task, nav = TaskParams(**cfg.get("task", {})), NavParams(**cfg.get("nav", {}))
+    planner = PlannerParams(**cfg.get("planner", {}))
     points_cfg = cfg.get("points", {"crown_radius": 1.8})
     points = photo_points(points_cfg)
     tree = generate_tree(TreeParams(crown_radius=points_cfg["crown_radius"],
                                     leaf_area_density=leaf_density), seed=seed)
     scenery = tree_scenery(tree, points, terrain.height)
-    return robot, controller, terrain, points, task, nav, scenery
+    return robot, controller, terrain, points, task, nav, planner, scenery
 
 
-def mark_photos(model: mujoco.MjModel, stops: list[dict]) -> None:
-    """Turn the marker of every photographed point green."""
+def leaf_geoms(model: mujoco.MjModel) -> list[int]:
+    return [g for g in range(model.ngeom)
+            if (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith("leaves")]
+
+
+def mark_photos(model: mujoco.MjModel, stops: list[dict], rgb=(0.1, 0.8, 0.2)) -> None:
+    """Recolour the marker of every photographed point."""
     for stop in stops:
         if stop["reached"]:
             gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"photo{stop['point']}")
-            model.geom_rgba[gid] = [0.1 , 0.8, 0.2, 1]
+            model.geom_rgba[gid, :3] = rgb
 
 
-def add_trail(scene: mujoco.MjvScene, trail: list[np.ndarray]) -> None:
+def add_trail(scene: mujoco.MjvScene, trail: list[np.ndarray], rgb=(1.0, 1.0, 1.0)) -> None:
     for pos in trail:
         if scene.ngeom >= scene.maxgeom:
             return
         mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE,
                             np.array([0.015, 0, 0]), pos, np.eye(3).ravel(),
-                            np.array([1.0, 1.0, 1.0, 1.0], dtype=np.float32))
+                            np.array([*rgb, 1.0], dtype=np.float32))
         scene.ngeom += 1
 
 
@@ -73,25 +81,33 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--leaf-density", type=float, default=2.0)
     parser.add_argument("--leaf-alpha", type=float, default=0.45,
                         help="opacity of the leaves in the main view, so the robot shows through")
+    parser.add_argument("--style", choices=sorted(STYLES), default="nous")
     parser.add_argument("--orbits", type=float, default=1.0, help="turns of the camera per 100 s simulated")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    robot, controller, terrain, points, task, nav, scenery = setup(
+    robot, controller, terrain, points, task, nav, planner, scenery = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     width, height = args.size
     inset_size = (width // 3 // 2 * 2, height // 3 // 2 * 2)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     as_gif = out.suffix.lower() == ".gif"
-    label = f"{args.robot}, {cfg['terrains'][args.terrain]}".replace("{", "").replace("}", "").replace("'", "")
+    kind = terrain.params.kind
+    detail = {"ridged": f"ridges {100 * terrain.params.ridge_height:g} cm", "orchard": "random orchard ground",
+              "hose": "flat ground with a hose", "flat": "flat ground"}[kind]
+    label = f"{args.robot}, {detail}" + ("" if kind == "flat" else f", seed {args.seed}")
 
     camera = mujoco.MjvCamera()
     camera.lookat[:] = [0.0, 0.0, 0.7]
     camera.distance, camera.elevation = 7.5, -14.0
     state = {"main": None, "inset": None, "next": 0.0, "writer": None, "n": 0}
     trail, gif_frames = [], []
-    font = ImageFont.load_default(size=max(12, height // 36))
+    style = STYLES[args.style]
+    try:
+        font = ImageFont.truetype("georgia.ttf", size=max(12, height // 34))
+    except OSError:
+        font = ImageFont.load_default(size=max(12, height // 36))
     line = int(font.size * 1.4)
 
     class Done(Exception):
@@ -101,7 +117,8 @@ def main(argv: list[str] | None = None) -> None:
         if state["main"] is None:
             state["main"] = mujoco.Renderer(model, height=height, width=width)
             state["inset"] = mujoco.Renderer(model, height=inset_size[1], width=inset_size[0])
-            state["leaves"] = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "leaves")
+            state["leaves"] = leaf_geoms(model)
+            apply_style(model, args.style)
             if not as_gif:
                 import imageio_ffmpeg
                 state["writer"] = imageio_ffmpeg.write_frames(
@@ -116,12 +133,12 @@ def main(argv: list[str] | None = None) -> None:
         pos = data.body("chassis").xpos.copy()
         if not trail or np.linalg.norm(pos - trail[-1]) > 0.05:
             trail.append(pos)
-        mark_photos(model, stops)
+        mark_photos(model, stops, style["photo_done"])
 
         camera.azimuth = 100.0 + 360.0 * args.orbits * t / 100.0
         model.geom_rgba[state["leaves"], 3] = args.leaf_alpha
         state["main"].update_scene(data, camera)
-        add_trail(state["main"].scene, trail)
+        add_trail(state["main"].scene, trail, style["trail"])
         frame = Image.fromarray(state["main"].render())
         model.geom_rgba[state["leaves"], 3] = 1.0
         state["inset"].update_scene(data, "up")
@@ -130,13 +147,13 @@ def main(argv: list[str] | None = None) -> None:
         frame.paste(inset, (width - inset_size[0] - 12, 12))
         draw = ImageDraw.Draw(frame)
         draw.rectangle([width - inset_size[0] - 12, 12, width - 12, 12 + inset_size[1]],
-                       outline=(255, 255, 255), width=2)
+                       outline=style["text"], width=2)
         draw.text((width - inset_size[0] - 4, 14 + inset_size[1]), "robot camera, looking up",
-                  fill=(20, 20, 20), font=font)
+                  fill=style["text"], font=font)
         done = sum(s["reached"] for s in stops)
-        draw.text((14, 12), label, fill=(20, 20, 20), font=font)
+        draw.text((14, 12), label, fill=style["text"], font=font)
         draw.text((14, 12 + line), f"t = {t:5.1f} s   photos {done}/{len(points)}   {args.speed:g}x speed",
-                  fill=(20, 20, 20), font=font)
+                  fill=style["text"], font=font)
         state["n"] += 1
         if as_gif:
             gif_frames.append(frame)
@@ -145,7 +162,7 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         results = simulate(robot, controller, terrain, points, task, nav, on_frame=on_frame,
-                           scenery=scenery)
+                           scenery=scenery, planner=planner, build_options={"look": style["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
     except Done:
         pass
