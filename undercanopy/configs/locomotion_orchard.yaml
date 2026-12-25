@@ -40,6 +40,12 @@ robots:
     drive:
       max_speed: 0.5           # m/s
       max_yaw_rate: 1.0        # rad/s
+  steer_rover:               # four steered wheels; other values are the defaults in locomotion/
+    params:
+      total_mass: 13.5         # four steering servos and forks more than the rover
+    drive:
+      max_speed: 0.5           # m/s
+      max_yaw_rate: 1.0        # rad/s
   hexapod:
     params:
       total_mass: 12.0
@@ -53,6 +59,21 @@ robots:
       max_speed: 0.25          # m/s
       max_yaw_rate: 0.5        # rad/s
       step_height: 0.10        # m
+  hexapod_touch:             # the hexapod's body, with foot switches and levelling
+    params:
+      total_mass: 12.0
+      coxa: 0.06
+      femur: 0.18
+      tibia: 0.30
+      body_height: 0.22
+      max_joint_torque: 25.0   # N m
+    gait:
+      period: 0.8              # s
+      max_speed: 0.25          # m/s
+      max_yaw_rate: 0.5        # rad/s
+      step_height: 0.10        # m
+      descend_rate: 0.7        # m/s, a foot coming down to find the ground
+      search_depth: 0.12       # m below its flat-ground height
 
 terrains:
   - kind: orchard

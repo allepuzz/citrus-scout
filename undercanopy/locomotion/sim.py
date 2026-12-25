@@ -7,7 +7,8 @@ from dataclasses import asdict, dataclass
 import mujoco
 import numpy as np
 
-from .control import HexapodController, NavParams, RoverController, SteerRoverController, navigate
+from .control import (HexapodController, HexapodTouchController, NavParams, RoverController,
+                      SteerRoverController, TouchGaitParams, navigate)
 from .models import Terrain, build
 from .validity import ValidityMonitor, speed_limits
 from .planner import GridMap, PlannerParams
@@ -109,6 +110,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         controller = RoverController(robot, controller_params)
     elif robot.kind == "steer_rover":
         controller = SteerRoverController(robot, controller_params)
+    elif isinstance(controller_params, TouchGaitParams):
+        controller = HexapodTouchController(robot, controller_params)
     else:
         controller = HexapodController(robot, controller_params)
     chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
@@ -148,7 +151,23 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
     stops: list[dict] = []
 
+    feet = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"foot{i}"): i for i in range(6)}
+    force = np.zeros(6)
+
+    def sensors() -> tuple:
+        """Foot switches, closed above 2 N, and how much the body leans along its x and y."""
+        closed = np.zeros(6, dtype=bool)
+        for j in range(data.ncon):
+            con = data.contact[j]
+            leg = feet.get(con.geom1, feet.get(con.geom2))
+            if leg is not None:
+                mujoco.mj_contactForce(model, data, j, force)
+                closed[leg] |= force[0] > 2.0
+        return closed, data.xmat[chassis].reshape(3, 3)[2, :2].copy()
+
     def advance(command: np.ndarray, moving_log: list | None = None) -> tuple:
+        if hasattr(controller, "sense"):
+            controller.sense(*sensors())
         data.ctrl[:] = controller.step(command, task.control_dt)
         for _ in range(substeps):
             motor_limits()
@@ -202,8 +221,16 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
             continue
         n_waypoints += len(path)
         t_start, reached, k = data.time, False, 0
+        # An exploring robot gives up on a goal once it has stopped getting nearer.
+        patience = explorer.params.give_up_after if explorer is not None else np.inf
+        best, t_best = (0, np.inf), data.time
         while data.time - t_start < task.point_timeout and not state["tipped"]:
             last = k == len(path) - 1
+            left = float(np.linalg.norm(path[k] - xy))
+            if k > best[0] or left < best[1] - 0.05:
+                best, t_best = (k, left), data.time
+            elif data.time - t_best > patience:
+                break
             if np.linalg.norm(path[k] - xy) <= (task.reach_tolerance if last else task.via_tolerance):
                 if last:
                     reached = True
