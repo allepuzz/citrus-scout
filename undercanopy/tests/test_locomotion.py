@@ -431,3 +431,32 @@ def test_exploring_robot_gives_up_on_a_goal_it_cannot_approach():
                       np.zeros((0, 2)), TaskParams(), explorer=explorer)
     stop = result["stops"][0]
     assert not stop["reached"] and stop["travel_time"] < 4.0
+
+
+# ------------------------------------------------------- hexapod that feels the ground
+
+
+def test_touch_feet_reach_down_only_while_they_feel_nothing():
+    from locomotion.control import HexapodTouchController
+    from locomotion.models import HexapodParams
+
+    controller = HexapodTouchController(HexapodParams())
+    controller.sense(np.array([1, 1, 1, 0, 1, 1], dtype=bool), np.zeros(2))
+    for _ in range(40):
+        controller.step(np.zeros(3), 0.01)
+    assert controller.z[3] < -0.05  # the foot in the air went down for the ground
+    assert np.allclose(np.delete(controller.z, 3), 0.0, atol=0.01)  # the others stayed
+
+
+def test_touch_hexapod_crosses_ridges_that_stop_the_blind_one():
+    from locomotion.models import HexapodParams, TerrainParams, sample_terrain
+    from locomotion.control import GaitParams, TouchGaitParams
+    from locomotion.sim import simulate
+
+    terrain = sample_terrain(TerrainParams(kind="ridged", ridge_height=0.15), seed=0)
+    points = np.array([[0.0, -1.2], [0.6, -0.6], [0.6, 0.6]])
+    blind = simulate(HexapodParams(), GaitParams(), terrain, points)
+    touch = simulate(HexapodParams(), TouchGaitParams(), terrain, points)
+    assert touch["n_reached"] == 3 and touch["n_reached"] > blind["n_reached"]
+    assert touch["validity"]["valid"], touch["validity"]["checks"]
+    assert touch["shutter_tilt_deg_mean"] < 3.0  # it photographs level

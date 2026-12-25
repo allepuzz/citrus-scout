@@ -248,3 +248,27 @@ predates its results. Exploratory, no thresholds.
 - **Limits.** Tree against sky is read by ray casting on the true tree, with
   no error. Two other ways of valuing a photo were tried and dropped before
   this one, so the value was chosen with the results in view.
+
+---
+
+## Addendum, 2026-12-15: a hexapod that feels the ground
+
+Written before `hexapod_touch` exists or has run. Decided by the author after
+watching the open-loop hexapod rock on a ridge without advancing.
+
+- **Why.** Measured on one stuck stretch: no joint at its limit, motors not
+  saturated, body not touching, but only 2.2 feet down on average and 20 cm of
+  relief between the feet. The machine is able; the gait is blind.
+- **What is added.** A fourth robot, `hexapod_touch`: the same body, legs,
+  motors and mass as `hexapod`, with another controller.
+- **Sensors.** A contact switch in each foot and the body's roll and pitch.
+  Both are read from the simulator without noise or delay. Their mass is
+  ignored.
+- **Rules, nothing learnt.** A swinging foot comes down until it touches,
+  instead of stopping at a fixed height. A standing foot that loses the ground
+  reaches down for it. The body is levelled from the measured tilt.
+- **What does not change.** Task, metrics, terrains, planner and navigation.
+  `hexapod` stays in every comparison as the open-loop reference, and the
+  definition of "open loop" above still describes it and the rovers.
+- **Limit, stated in advance.** The controller's constants will be tuned on
+  orchard grounds, so its results are those of a tuned controller.
