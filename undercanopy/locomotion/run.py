@@ -22,10 +22,11 @@ from undercanopy.camera import undercanopy_views
 from undercanopy.run import _git_commit
 
 from .control import DriveParams, GaitParams, NavParams
+from .planner import PlannerParams
 from .models import HexapodParams, RoverParams, TerrainParams, sample_terrain
 from .sim import TaskParams, simulate
 
-KEYS = {"seeds", "points", "task", "nav", "robots", "terrains"}
+KEYS = {"seeds", "points", "task", "nav", "planner", "robots", "terrains"}
 
 
 def load_config(path: str | Path) -> dict:
@@ -61,6 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = load_config(args.config)
     points = photo_points(cfg.get("points", {"crown_radius": 1.8}))
     task, nav = TaskParams(**cfg.get("task", {})), NavParams(**cfg.get("nav", {}))
+    planner = PlannerParams(**cfg.get("planner", {}))
     seeds = range(cfg["seeds"]["start"], cfg["seeds"]["start"] + cfg["seeds"]["count"])
     header = {
         "run_id": uuid.uuid4().hex[:12],
@@ -79,10 +81,11 @@ def main(argv: list[str] | None = None) -> None:
                 terrain = sample_terrain(params, seed)
                 for name, robot_cfg in cfg["robots"].items():
                     robot, controller = make_robot(name, robot_cfg)
-                    results = simulate(robot, controller, terrain, points, task, nav)
+                    results = simulate(robot, controller, terrain, points, task, nav, planner=planner)
                     record = {**header, "seed": seed, "robot": name, "robot_params": robot.describe(),
                               "controller": controller.describe(), "terrain": terrain.describe(),
-                              "task": task.describe(), "nav": nav.describe(), "results": results}
+                              "task": task.describe(), "nav": nav.describe(),
+                              "planner": planner.describe(), "results": results}
                     fh.write(json.dumps(record) + "\n")
                     n += 1
             fh.flush()
