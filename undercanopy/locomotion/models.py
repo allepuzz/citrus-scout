@@ -24,6 +24,7 @@ class TerrainParams:
     kind: str = "flat"  # "flat", "ridged", "hose" or "orchard"
     half_extent: float = 3.5  # the ground is a square of this half side [m]
     friction: float = 1.0  # sliding friction coefficient of every contact
+    contact_time: float = 0.01  # how fast a contact stiffens [s]; MuJoCo's default 0.02 let feet sink over 1 cm
     trunk_radius: float = 0.08
     trunk_height: float = 0.5
     # ridged: parallel sinusoidal ridges
@@ -374,6 +375,7 @@ class SteerRoverParams(RoverParams):
     steer_kp: float = 60.0  # position servo gains
     steer_kv: float = 3.0
     max_steer_torque: float = 8.0  # N m
+    max_steer_speed: float = 6.0  # servo no-load speed [rad/s]; checked, not enforced
 
     kind: str = field(default="steer_rover", init=False)
 
@@ -492,13 +494,32 @@ def _steered_corner_xml(p: SteerRoverParams, name: str, ax: float, sy: float, wh
 
 @dataclass(frozen=True)
 class HexapodParams:
-    total_mass: float = 12.0
+    """Six legs of three hinges each: hip yaw (coxa), hip pitch (femur) and knee (tibia).
+
+    Every hinge has its own servo, drawn on its axis: the hip-yaw servo sits in
+    the body, the hip-pitch servo at the end of the coxa bracket and the knee
+    servo at the end of the femur.
+    """
+
+    total_mass: float = 12.0  # the body frame takes whatever the parts below leave
     body_half: tuple[float, float, float] = (0.22, 0.12, 0.04)
     coxa: float = 0.06  # coxa axis to femur axis
     femur: float = 0.18  # femur axis to tibia axis
     tibia: float = 0.30  # tibia axis to foot centre
     foot_radius: float = 0.025
-    leg_mass: float = 0.9  # per leg, split equally among its three links
+    # Mass budget [kg]
+    servo_mass: float = 0.35  # each of 18
+    coxa_mass: float = 0.05  # bracket between the two hip servos
+    femur_mass: float = 0.10
+    tibia_mass: float = 0.10  # with the rubber foot
+    battery_mass: float = 2.0
+    electronics_mass: float = 0.6
+    camera_mass: float = 0.3  # camera and mast
+    # Joint travel [rad]. Zero is the leg stretched out level.
+    coxa_range: tuple[float, float] = (-1.0, 1.0)
+    femur_range: tuple[float, float] = (-1.6, 1.6)
+    tibia_range: tuple[float, float] = (0.1, 2.8)
+    max_joint_speed: float = 6.0  # servo no-load speed [rad/s]; checked, not enforced
     leg_x: tuple[float, float, float] = (0.20, 0.0, -0.20)  # mounts along the body
     leg_yaw_deg: tuple[float, float, float] = (45.0, 90.0, 135.0)  # left side; right mirrored
     stance_reach: float = 0.24  # neutral foot distance from the coxa axis
@@ -513,6 +534,19 @@ class HexapodParams:
     @property
     def rest_height(self) -> float:
         return self.body_height
+
+    @property
+    def leg_mass(self) -> float:
+        """What moves with one leg: its links and the two servos they carry."""
+        return self.coxa_mass + self.femur_mass + self.tibia_mass + 2 * self.servo_mass
+
+    @property
+    def frame_mass(self) -> float:
+        parts = (18 * self.servo_mass + 6 * (self.coxa_mass + self.femur_mass + self.tibia_mass)
+                 + self.battery_mass + self.electronics_mass + self.camera_mass)
+        if parts >= self.total_mass:
+            raise ValueError("the hexapod's parts weigh more than its total mass")
+        return self.total_mass - parts
 
     @property
     def mounts(self) -> np.ndarray:
@@ -562,36 +596,48 @@ def leg_ik(p: HexapodParams, foot: np.ndarray) -> np.ndarray:
 
 def _hexapod_xml(p: HexapodParams, start: np.ndarray, yaw: float) -> tuple[str, str, str]:
     hx, hy, hz = p.body_half
-    body_mass = p.total_mass - 6 * p.leg_mass - 0.2
     cam_z = p.camera_height - p.body_height
-    link = p.leg_mass / 3
+    servo = f'size="0.024" mass="{p.servo_mass}" {VISUAL}'
     body = (f'<body name="chassis" pos="{start[0]} {start[1]} {start[2]}" euler="0 0 {yaw}">'
             f'<freejoint name="root"/>'
-            f'<geom type="box" size="{hx} {hy} {hz}" mass="{body_mass}" class="robot" '
-            f'rgba="0.1 0.45 0.7 1"/>'
-            f'<geom type="cylinder" fromto="0 0 {hz} 0 0 {cam_z}" size="0.012" mass="0.1" '
-            f'class="robot"/>'
+            f'<geom name="frame" type="box" size="{hx} {hy} {hz}" mass="{p.frame_mass:.4f}" '
+            f'class="robot" rgba="0.1 0.45 0.7 1"/>'
+            f'<geom name="battery" type="box" pos="-0.05 0 0" size="0.09 0.05 0.025" '
+            f'mass="{p.battery_mass}" {VISUAL}/>'
+            f'<geom name="electronics" type="box" pos="0.10 0 {hz + 0.012}" size="0.06 0.05 0.012" '
+            f'mass="{p.electronics_mass}" {VISUAL}/>'
+            f'<geom type="cylinder" fromto="0 0 {hz} 0 0 {cam_z}" size="0.012" '
+            f'mass="{p.camera_mass / 3:.4f}" {VISUAL}/>'
             f'<body name="camera" pos="0 0 {cam_z}">'
-            f'<geom type="box" size="0.02 0.02 0.01" mass="0.1" class="robot" rgba="0 0 0 1"/>'
+            f'<geom type="box" size="0.02 0.02 0.01" mass="{2 * p.camera_mass / 3:.4f}" {VISUAL} '
+            f'rgba="0 0 0 1"/>'
             f'<camera name="up" pos="0 0 0.012" xyaxes="1 0 0 0 -1 0" fovy="40"/>'
             f'</body>')
     actuators = ""
     for i, (mx, my, myaw) in enumerate(p.mounts):
-        def joint(name, axis):
-            return (f'<joint name="{name}{i}" type="hinge" axis="{axis}" armature="0.02"/>')
-        body += (f'<body name="leg{i}" pos="{mx} {my} 0" euler="0 0 {myaw}">'
-                 + joint("coxa", "0 0 1")
-                 + f'<geom type="capsule" fromto="0 0 0 {p.coxa} 0 0" size="0.025" mass="{link}" '
+        def joint(name, axis, limits):
+            return (f'<joint name="{name}{i}" type="hinge" axis="{axis}" armature="0.02" '
+                    f'range="{limits[0]} {limits[1]}"/>')
+        # Each servo is a cylinder on the axis it turns.
+        body += (f'<geom name="servo_coxa{i}" type="cylinder" fromto="{mx} {my} -0.035 {mx} {my} 0.035" '
+                 + servo + '/>'
+                 f'<body name="leg{i}" pos="{mx} {my} 0" euler="0 0 {myaw}">'
+                 + joint("coxa", "0 0 1", p.coxa_range)
+                 + f'<geom type="capsule" fromto="0 0 0 {p.coxa} 0 0" size="0.018" mass="{p.coxa_mass}" '
                  f'class="robot"/>'
+                 f'<geom name="servo_femur{i}" type="cylinder" fromto="{p.coxa} -0.03 0 {p.coxa} 0.03 0" '
+                 + servo + '/>'
                  f'<body pos="{p.coxa} 0 0">'
-                 + joint("femur", "0 1 0")
-                 + f'<geom type="capsule" fromto="0 0 0 {p.femur} 0 0" size="0.02" mass="{link}" '
+                 + joint("femur", "0 1 0", p.femur_range)
+                 + f'<geom type="capsule" fromto="0 0 0 {p.femur} 0 0" size="0.016" mass="{p.femur_mass}" '
                  f'class="robot"/>'
+                 f'<geom name="servo_tibia{i}" type="cylinder" fromto="{p.femur} -0.03 0 {p.femur} 0.03 0" '
+                 + servo + '/>'
                  f'<body pos="{p.femur} 0 0">'
-                 + joint("tibia", "0 1 0")
-                 + f'<geom type="capsule" fromto="0 0 0 {p.tibia} 0 0" size="0.015" mass="{link}" '
-                 f'class="robot"/>'
-                 f'<geom type="sphere" pos="{p.tibia} 0 0" size="{p.foot_radius}" mass="0.001" '
+                 + joint("tibia", "0 1 0", p.tibia_range)
+                 + f'<geom type="capsule" fromto="0 0 0 {p.tibia} 0 0" size="0.012" '
+                 f'mass="{p.tibia_mass - 0.02}" class="robot"/>'
+                 f'<geom name="foot{i}" type="sphere" pos="{p.tibia} 0 0" size="{p.foot_radius}" mass="0.02" '
                  f'class="robot" rgba="0.1 0.1 0.1 1"/>'
                  f'<site name="foot{i}" pos="{p.tibia} 0 0" size="0.005"/>'
                  f'</body></body></body>')
@@ -632,6 +678,7 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
     make = _hexapod_xml if robot.kind == "hexapod" else _rover_xml
     body, actuators, extra = make(robot, start, yaw)
     mu = terrain.params.friction
+    solref = terrain.params.contact_time
     extra_asset, extra_world = scenery or ("", "")
     if look["wire_terrain"]:
         # Draw a coarse mesh of the ground and hide the real one (group 3 is not rendered).
@@ -644,10 +691,10 @@ def build(robot, terrain: Terrain, start_xy, yaw: float, timestep: float = 0.002
   <option timestep="{timestep}" integrator="implicitfast"/>
   <default>
     <default class="world">
-      <geom contype="0" conaffinity="1" friction="{mu} 0.005 0.0001" rgba="0.55 0.45 0.35 1"/>
+      <geom contype="0" conaffinity="1" friction="{mu} 0.005 0.0001" solref="{solref} 1" rgba="0.55 0.45 0.35 1"/>
     </default>
     <default class="robot">
-      <geom contype="3" conaffinity="0" friction="{mu} 0.005 0.0001"/>
+      <geom contype="3" conaffinity="0" friction="{mu} 0.005 0.0001" solref="{solref} 1"/>
     </default>
   </default>
   <visual>

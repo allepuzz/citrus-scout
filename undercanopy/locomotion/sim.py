@@ -9,6 +9,7 @@ import numpy as np
 
 from .control import HexapodController, NavParams, RoverController, SteerRoverController, navigate
 from .models import Terrain, build
+from .validity import ValidityMonitor, speed_limits
 from .planner import GridMap, PlannerParams
 
 
@@ -118,13 +119,39 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     grid = GridMap(terrain, robot, planner) if orchard else None
     order = order_points(points, np.array(task.start_xy))
 
+    monitor = ValidityMonitor(model, data, robot)
+    torque_max = model.actuator_forcerange[:, 1].copy()
+    speed_max = speed_limits(robot)
+
+    inertia = np.zeros(model.nu)  # what each motor turns, taken at the starting pose
+    for k, dof in enumerate(act_dof):
+        unit, out = np.zeros(model.nv), np.zeros(model.nv)
+        unit[dof] = 1.0
+        mujoco.mj_mulM(model, data, out, unit)
+        inertia[k] = out[dof]
+
+    def motor_limits() -> None:
+        """A motor's torque falls in a straight line from its maximum at rest to
+        nothing at its top speed, so it cannot drive a joint faster than that.
+        Within one time step it also gets no more torque than would take the
+        joint exactly to top speed, or a light joint would jump past it."""
+        speed = data.qvel[act_dof]
+        frac = speed / speed_max
+        room = inertia / model.opt.timestep
+        up = np.minimum(torque_max * np.clip(1.0 - frac, 0.0, 1.0), room * (speed_max - speed))
+        down = np.minimum(torque_max * np.clip(1.0 + frac, 0.0, 1.0), room * (speed_max + speed))
+        model.actuator_forcerange[:, 1] = np.maximum(up, 0.0)
+        model.actuator_forcerange[:, 0] = -np.maximum(down, 0.0)
+
     state = {"energy": 0.0, "distance": 0.0, "last_xy": None, "tipped": False}
     stops: list[dict] = []
 
     def advance(command: np.ndarray, moving_log: list | None = None) -> tuple:
         data.ctrl[:] = controller.step(command, task.control_dt)
         for _ in range(substeps):
+            motor_limits()
             mujoco.mj_step(model, data)
+            monitor.step(data)
             power = np.abs(data.actuator_force * data.qvel[act_dof]).sum()
             state["energy"] += power * task.timestep
         xy, yaw, tilt = _pose(data, chassis)
@@ -202,5 +229,6 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         "shutter_tilt_deg_mean": float(np.mean([s["tilt_deg"] for s in done])) if done else None,
         "shutter_tilt_deg_max": float(np.max([s["tilt_deg"] for s in done])) if done else None,
         "n_waypoints": n_waypoints,
+        "validity": monitor.report(),
         "stops": stops,
     }

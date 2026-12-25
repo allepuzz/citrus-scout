@@ -15,6 +15,7 @@ import time
 import mujoco
 import mujoco.viewer
 
+from .photos import Reveal
 from .render import leaf_geoms, mark_photos, setup
 from .style import STYLES, apply_style, set_scene_flags
 from .run import load_config
@@ -36,9 +37,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    robot, controller, terrain, points, task, nav, planner, scenery = setup(
+    robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     state = {"viewer": None, "wall": None}
+    reveal = Reveal(*tree, STYLES[args.style])
 
     class Closed(Exception):
         pass
@@ -65,6 +67,10 @@ def main(argv: list[str] | None = None) -> None:
         if not viewer.is_running() or (args.close_after and data.time > args.close_after):
             raise Closed
         mark_photos(model, stops, STYLES[args.style]["photo_done"])
+        with viewer.lock():
+            reveal.update(model, data, stops)
+            viewer.user_scn.ngeom = 0
+            reveal.draw(viewer.user_scn, data, STYLES[args.style]["trail"])
         viewer.sync()
         time.sleep(max(0.0, state["wall"] + data.time / args.speed - time.time()))
 
@@ -73,6 +79,8 @@ def main(argv: list[str] | None = None) -> None:
                            scenery=scenery, planner=planner,
                            build_options={"look": STYLES[args.style]["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
+        failed = [name for name, ok in results["validity"]["checks"].items() if not ok]
+        print("validity: " + ("all checks passed" if not failed else "FAILED " + ", ".join(failed)))
         while state["viewer"].is_running():
             time.sleep(0.05)
     except Closed:
