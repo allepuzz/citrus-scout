@@ -59,6 +59,7 @@ class ExploreParams:
     choose: str = "nearest"  # "nearest": the nearest open edge; "value": the most valuable photograph
     stop_value: float = 0.3  # choosing by value, with no photograph worth this much go back to edges
     value_travel: float = 0.5  # choosing by value, divide by (1 + this * distance [m])
+    give_up_after: float = 6.0  # drop a goal after this long without getting 5 cm nearer [s]
 
     def describe(self) -> dict:
         return asdict(self)

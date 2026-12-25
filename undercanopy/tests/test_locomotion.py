@@ -397,3 +397,37 @@ def test_every_photo_of_an_exploring_robot_carries_its_value():
     result = simulate(SteerRoverParams(), None, FLAT, np.zeros((0, 2)), explorer=Explorer(tree))
     values = [s["value"] for s in result["stops"] if s["reached"]]
     assert len(values) >= 2 and all(0.0 <= v <= 1.0 for v in values) and max(values) > 0.2
+
+
+def test_steered_wheel_settles_when_one_way_is_out_of_range():
+    """A heading out of range one way and a long turn the other must not stall the wheels."""
+    from locomotion.models import SteerRoverParams
+
+    controller = SteerRoverController(SteerRoverParams())
+    controller.angle[:] = controller.target[:] = 1.5
+    command = np.array([0.4, -0.28, 0.0])  # heading -0.6 rad: its opposite, 2.5, is out of range
+    for _ in range(300):
+        out = controller.step(command, 0.01)
+    assert np.all(np.abs(out[:4]) > 1.0)  # the wheels drive
+    assert np.allclose(out[4:], np.arctan2(-0.28, 0.4), atol=0.01)
+
+
+def test_exploring_robot_gives_up_on_a_goal_it_cannot_approach():
+    from locomotion.explore import Explorer, ExploreParams
+    from locomotion.models import RoverParams, TerrainParams, sample_terrain
+    from locomotion.control import DriveParams
+    from locomotion.sim import TaskParams, simulate
+    from undercanopy.tree import TreeParams, generate_tree
+
+    class Stuck(Explorer):
+        def next_goal(self, xy):
+            self.asked = getattr(self, "asked", 0) + 1
+            return np.array([0.0, 2.0]) if self.asked == 1 else None
+
+    tree = generate_tree(TreeParams(leaf_area_density=0.5), seed=0)
+    explorer = Stuck(tree, ExploreParams(give_up_after=2.0))
+    robot = RoverParams(max_wheel_torque=1e-6)  # motors too weak to move it
+    result = simulate(robot, DriveParams(), sample_terrain(TerrainParams(kind="flat"), 0),
+                      np.zeros((0, 2)), TaskParams(), explorer=explorer)
+    stop = result["stops"][0]
+    assert not stop["reached"] and stop["travel_time"] < 4.0
