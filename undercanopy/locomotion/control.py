@@ -110,9 +110,14 @@ class SteerRoverController:
         for i in np.flatnonzero(speed > 1e-3):
             a = float(np.arctan2(v[i, 1], v[i, 0]))
             keep = a if self.sign[i] > 0 else wrap(a + np.pi)
-            if (abs(keep) > self.robot.steer_range
-                    or abs(keep - self.angle[i]) > self.drive.flip_beyond):
-                keep, self.sign[i] = wrap(keep + np.pi), -self.sign[i]
+            other = wrap(keep + np.pi)
+            # Reverse only if the other way is within the steering range. Otherwise a
+            # heading whose one way is out of range and whose other is a long turn
+            # would make the wheel change its mind every step and never drive.
+            if abs(keep) > self.robot.steer_range or (
+                    abs(keep - self.angle[i]) > self.drive.flip_beyond
+                    and abs(other) <= self.robot.steer_range):
+                keep, self.sign[i] = other, -self.sign[i]
             self.target[i] = keep
         reach = self.drive.max_steer_rate * dt
         self.angle += np.clip(self.target - self.angle, -reach, reach)
