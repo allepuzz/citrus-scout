@@ -54,6 +54,11 @@ class Scene:
                 o3d.core.Tensor(tris.astype(np.uint32)),
             )
 
+    def hit_distance(self, origin: np.ndarray, dirs: np.ndarray) -> np.ndarray:
+        """Distance along each unit direction from ``origin`` to the first surface; inf if none."""
+        rays = np.concatenate([np.broadcast_to(origin, dirs.shape), dirs], axis=1)
+        return self._scene.cast_rays(o3d.core.Tensor(rays.astype(np.float32)))["t_hit"].numpy()
+
     def free_rays(self, origin: np.ndarray, targets: np.ndarray, eps: float = 1e-4) -> np.ndarray:
         """True where the segment origin -> target hits nothing before the target."""
         delta = targets - origin

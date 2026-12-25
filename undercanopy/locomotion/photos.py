@@ -33,6 +33,21 @@ def outside_views(tree: Tree) -> list[Camera]:
             + exterior_views(centre, tree.params.crown_radius, **INTRINSICS))
 
 
+def leaves_added(tree: Tree, positions: np.ndarray, camera_height: float = 0.30) -> np.ndarray:
+    """Leaf undersides hidden from outside that each photograph, in order, is the first to see."""
+    scene = Scene(tree)
+    seen = np.zeros(len(tree.leaf_centres), dtype=bool)
+    for cam in outside_views(tree):
+        seen |= observe_leaves(scene, cam, floor=LEAF_THRESHOLD)[LOWER] >= LEAF_THRESHOLD
+    added = []
+    for x, y in positions:
+        cam = upward_camera(x, y, camera_height, **INTRINSICS)
+        new = (observe_leaves(scene, cam, floor=LEAF_THRESHOLD)[LOWER] >= LEAF_THRESHOLD) & ~seen
+        seen |= new
+        added.append(int(new.sum()))
+    return np.array(added)
+
+
 class LeafPlan:
     """Which photo points see each leaf underside, and the leaf sets that share an answer.
 
