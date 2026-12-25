@@ -27,12 +27,12 @@ from .planner import PlannerParams
 from .run import load_config, make_robot, photo_points
 from .scenery import tree_scenery
 from .sim import TaskParams, simulate
-from .style import STYLES, apply_style
+from .style import STYLES, apply_style, set_scene_flags
 
 
 def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_density: float):
     """Everything ``simulate`` needs for one rendered run, scenery included."""
-    robot, controller = make_robot(robot_name, cfg["robots"][robot_name])
+    robot, controller = make_robot(robot_name, cfg["robots"].get(robot_name))  # defaults if not in the config
     terrain = sample_terrain(TerrainParams(**cfg["terrains"][terrain_index]), seed)
     task, nav = TaskParams(**cfg.get("task", {})), NavParams(**cfg.get("nav", {}))
     planner = PlannerParams(**cfg.get("planner", {}))
@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--leaf-density", type=float, default=2.0)
     parser.add_argument("--leaf-alpha", type=float, default=0.45,
                         help="opacity of the leaves in the main view, so the robot shows through")
-    parser.add_argument("--style", choices=sorted(STYLES), default="nous")
+    parser.add_argument("--style", choices=sorted(STYLES), default="lines")
     parser.add_argument("--orbits", type=float, default=1.0, help="turns of the camera per 100 s simulated")
     args = parser.parse_args(argv)
 
@@ -136,12 +136,14 @@ def main(argv: list[str] | None = None) -> None:
         mark_photos(model, stops, style["photo_done"])
 
         camera.azimuth = 100.0 + 360.0 * args.orbits * t / 100.0
-        model.geom_rgba[state["leaves"], 3] = args.leaf_alpha
+        model.geom_rgba[state["leaves"], 3] = 1.0 if style.get("wireframe") else args.leaf_alpha
         state["main"].update_scene(data, camera)
+        set_scene_flags(state["main"].scene, style)
         add_trail(state["main"].scene, trail, style["trail"])
         frame = Image.fromarray(state["main"].render())
         model.geom_rgba[state["leaves"], 3] = 1.0
         state["inset"].update_scene(data, "up")
+        set_scene_flags(state["inset"].scene, style)
         inset = Image.fromarray(state["inset"].render())
 
         frame.paste(inset, (width - inset_size[0] - 12, 12))

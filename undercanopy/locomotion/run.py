@@ -21,9 +21,9 @@ import yaml
 from undercanopy.camera import undercanopy_views
 from undercanopy.run import _git_commit
 
-from .control import DriveParams, GaitParams, NavParams
+from .control import DriveParams, SteerDriveParams, GaitParams, NavParams
 from .planner import PlannerParams
-from .models import HexapodParams, RoverParams, TerrainParams, sample_terrain
+from .models import HexapodParams, RoverParams, SteerRoverParams, TerrainParams, sample_terrain
 from .sim import TaskParams, simulate
 
 KEYS = {"seeds", "points", "task", "nav", "planner", "robots", "terrains"}
@@ -48,6 +48,8 @@ def make_robot(name: str, cfg: dict):
     cfg = cfg or {}
     if name == "rover":
         return RoverParams(**cfg.get("params", {})), DriveParams(**cfg.get("drive", {}))
+    if name == "steer_rover":
+        return SteerRoverParams(**cfg.get("params", {})), SteerDriveParams(**cfg.get("drive", {}))
     if name == "hexapod":
         return HexapodParams(**cfg.get("params", {})), GaitParams(**cfg.get("gait", {}))
     raise ValueError(f"unknown robot: {name}")

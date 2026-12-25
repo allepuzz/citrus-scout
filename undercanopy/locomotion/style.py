@@ -1,7 +1,9 @@
 """Looks for rendered runs. A style never touches the physics.
 
-``colour`` is the plain look. ``nous`` is monochrome on warm paper with the
-fruit as the only colour: ink #0c0b09, paper #f4f1eb, greys #7a7570 and #c8c3bb.
+``lines`` is a line drawing: white wireframes on a black ground, with the fruit
+as the only colour. ``nous`` is monochrome on warm paper, again with yellow
+fruit: ink #0c0b09, paper #f4f1eb, greys #7a7570 and #c8c3bb. ``colour`` is the
+plain look.
 """
 
 from __future__ import annotations
@@ -13,7 +15,23 @@ INK, RULE, GREY, GREY_LIGHT = (0.047, 0.043, 0.035), (0.18, 0.169, 0.149), (0.47
 PAPER, CREAM, CREAM_DARK = (0.957, 0.945, 0.922), (0.929, 0.914, 0.878), (0.867, 0.847, 0.812)
 LEMON = (0.96, 0.80, 0.05)
 
+NIGHT, LINE = (0.078, 0.071, 0.063), (0.94, 0.925, 0.89)  # the blog's dark theme
+
 STYLES = {
+    "lines": {
+        "look": {"sky1": NIGHT, "sky2": NIGHT, "soil1": NIGHT, "soil2": NIGHT,
+                 "wire_terrain": 0.175, "flat_light": True},
+        "mono": True,
+        "wireframe": True,
+        "text": tuple(int(255 * c) for c in LINE),
+        "trail": LINE,
+        "photo_done": LINE,
+        "photo_pending": (0.35, 0.34, 0.33),
+        "robot": (LINE, LINE),  # (bodies, slim parts)
+        "leaves": ((0.30, 0.295, 0.285), (0.40, 0.39, 0.38), (0.50, 0.49, 0.47)),
+        "terrain": (0.27, 0.265, 0.255),
+        "other": (0.62, 0.61, 0.59),
+    },
     "colour": {
         "look": {},  # the defaults of models.build
         "mono": False,
@@ -28,6 +46,7 @@ STYLES = {
         "trail": INK,
         "photo_done": INK,
         "photo_pending": GREY,
+        "robot": (INK, GREY),
     },
 }
 
@@ -47,19 +66,34 @@ def apply_style(model: mujoco.MjModel, name: str) -> dict:
         return style
     chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
     robot_bodies = {b for b in range(model.nbody) if model.body_rootid[b] == chassis}
+    body_rgb, slim_rgb = style["robot"]
     for g in range(model.ngeom):
         rgb = model.geom_rgba[g, :3].copy()
         geom_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or ""
         if _is_yellow(rgb):
-            model.geom_rgba[g, :3] = LEMON
+            new = LEMON
         elif geom_name.startswith("photo"):
-            model.geom_rgba[g, :3] = style["photo_pending"]
+            new = style["photo_pending"]
         elif model.geom_bodyid[g] in robot_bodies:
             slim = model.geom_type[g] in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_CYLINDER)
-            model.geom_rgba[g, :3] = GREY if slim else INK
+            new = slim_rgb if slim else body_rgb
+        elif geom_name.startswith("leaves") and "leaves" in style:
+            new = style["leaves"][int(geom_name[6:]) % len(style["leaves"])]
+        elif geom_name == "terrain_wire" and "terrain" in style:
+            new = style["terrain"]
+        elif "other" in style:
+            new = style["other"]
         else:
             lum = float(rgb @ [0.3, 0.59, 0.11])
             # Stretch towards the paper so that dark greens read as mid greys.
-            grey = min(1.0, 0.12 + 1.5 * lum)
-            model.geom_rgba[g, :3] = grey * np.array([1.0, 0.985, 0.96])
+            new = min(1.0, 0.12 + 1.5 * lum) * np.array([1.0, 0.985, 0.96])
+        model.geom_rgba[g, :3] = new
     return style
+
+
+def set_scene_flags(scene: mujoco.MjvScene, style: dict) -> None:
+    """Wireframe styles draw edges only and cast no shadows."""
+    if style.get("wireframe"):
+        scene.flags[mujoco.mjtRndFlag.mjRND_WIREFRAME] = 1
+        scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
+        scene.flags[mujoco.mjtRndFlag.mjRND_REFLECTION] = 0

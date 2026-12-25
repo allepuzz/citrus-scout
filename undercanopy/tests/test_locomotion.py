@@ -3,7 +3,7 @@ import pytest
 
 mujoco = pytest.importorskip("mujoco")
 
-from locomotion.control import HexapodController, RoverController  # noqa: E402
+from locomotion.control import HexapodController, RoverController, SteerRoverController  # noqa: E402
 from locomotion.models import (  # noqa: E402
     HexapodParams, RoverParams, Terrain, TerrainParams, build, leg_ik, sample_terrain,
 )
@@ -109,10 +109,32 @@ def test_hexapod_walks_sideways_without_turning():
 
 
 def test_rover_wheel_speeds_follow_the_command():
-    c = RoverController(RoverParams())
+    robot = RoverParams()
+    model, _ = build(robot, FLAT, START, 0.0)
+    names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) for i in range(model.nu)]
+    assert names == ["wheel_fl", "wheel_rl", "wheel_fr", "wheel_rr"]
+    c = RoverController(robot)
     assert np.allclose(c.step(np.array([0.5, 0, 0]), 0.01), 5.0)
-    left, right = c.step(np.array([0, 0, 1.0]), 0.01)[:2]
-    assert left < 0 < right and left == pytest.approx(-right)
+    fl, rl, fr, rr = c.step(np.array([0, 0, 1.0]), 0.01)
+    assert fl == rl < 0 < fr == rr and fl == pytest.approx(-fr)
+
+
+def test_rover_rockers_keep_four_wheels_on_a_bump():
+    """One wheel on a 6 cm stone: the differential lets the others stay down."""
+    robot = RoverParams()
+    stone = np.array([[robot.wheelbase / 2, START[1] + robot.track / 2, 0.10, 0.10, 0.05, 0.0]])
+    grid = np.zeros((351, 351))
+    grid[0, 0] = 1e-3  # a height field needs some relief
+    terrain = Terrain(TerrainParams(kind="orchard"), grid=grid, stones=stone)
+    model, data = build(robot, terrain, START, 0.0)
+    for _ in range(1500):
+        mujoco.mj_step(model, data)
+    tyres = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"tyre_{n}") for n in ("fl", "rl", "fr", "rr")}
+    touching = {g for c in data.contact[: data.ncon] for g in (c.geom1, c.geom2) if g in tyres}
+    assert touching == tyres
+    left = data.joint("rocker_l").qpos[0]
+    right = data.joint("rocker_r").qpos[0]
+    assert abs(left) > 0.02 and left == pytest.approx(-right, abs=2e-3)
 
 
 def test_scenery_does_not_change_the_results():
@@ -194,3 +216,70 @@ def test_loose_lemons_do_not_shift_the_robot_joints():
     model, data = build(robot, terrain, START, 0.0)
     assert model.nq == 7 + 18 + 7 * len(terrain.lemons)
     assert np.allclose(data.qpos[7:25], leg_ik(robot, robot.neutral_feet).ravel())
+
+
+# ------------------------------------------------------------- steered rover
+
+
+def _drive(command, seconds=4.0, yaw=0.0):
+    from locomotion.models import SteerRoverParams
+
+    robot = SteerRoverParams()
+    model, data = build(robot, FLAT, START, yaw)
+    controller = SteerRoverController(robot)
+    worst_torque = 0.0
+    for _ in range(int(seconds / 0.01)):
+        data.ctrl[:] = controller.step(np.array(command), 0.01)
+        for _ in range(5):
+            mujoco.mj_step(model, data)
+        worst_torque = max(worst_torque, float(np.abs(data.actuator_force[4:]).max()))
+    return robot, model, data, worst_torque
+
+
+def _yaw(data):
+    w, x, y, z = data.qpos[3:7]
+    return float(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def test_steered_rover_actuators_and_mass():
+    from locomotion.models import SteerRoverParams
+
+    robot = SteerRoverParams()
+    model, _ = build(robot, FLAT, START, 0.0)
+    names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) for i in range(model.nu)]
+    corners = ["fl", "rl", "fr", "rr"]
+    assert names == [f"wheel_{c}" for c in corners] + [f"steer_{c}" for c in corners]
+    chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
+    assert model.body_subtreemass[chassis] == pytest.approx(robot.total_mass, abs=0.01)  # spokes and axles weigh a few grams
+    # Each kingpin passes through its wheel centre.
+    for c in corners:
+        steer, wheel = model.body(f"steer_{c}"), model.body(f"wheel_{c}")
+        assert np.allclose(wheel.pos[:2], 0.0) and steer.id == wheel.parentid[0]
+
+
+def test_steered_rover_drives_sideways_without_turning():
+    robot, model, data, torque = _drive([0.0, 0.3, 0.0])
+    moved = data.qpos[:2] - np.array(START)
+    assert moved[1] > 0.8 and abs(moved[0]) < 0.05
+    assert abs(_yaw(data)) < 0.05
+    steer = np.array([data.joint(f"steer_{c}").qpos[0] for c in ("fl", "rl", "fr", "rr")])
+    assert np.allclose(np.abs(steer), np.pi / 2, atol=0.05)  # the wheels really turned
+    assert torque < robot.max_steer_torque  # and the servos did not saturate
+
+
+def test_steered_rover_turns_on_the_spot():
+    robot, model, data, _ = _drive([0.0, 0.0, 0.8], seconds=3.0)
+    assert np.linalg.norm(data.qpos[:2] - np.array(START)) < 0.03
+    assert 1.5 < _yaw(data) < 2.4
+    # Every wheel is square to the line from the centre to itself.
+    steer = np.array([data.joint(f"steer_{c}").qpos[0] for c in ("fl", "rl", "fr", "rr")])
+    radial = np.arctan2(robot.wheel_xy[:, 1], robot.wheel_xy[:, 0])
+    assert np.allclose(np.abs(np.cos(steer - radial)), 0.0, atol=0.06)
+
+
+def test_steered_rover_reaches_the_points_on_flat_ground():
+    from locomotion.models import SteerRoverParams
+
+    points = np.array([[0.6, -1.2], [-0.6, -1.2], [-0.6, 0.6]])
+    result = simulate(SteerRoverParams(), None, FLAT, points)
+    assert result["n_reached"] == 3 and not result["tipped_over"]
