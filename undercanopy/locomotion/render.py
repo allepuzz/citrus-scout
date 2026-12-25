@@ -25,6 +25,7 @@ from .control import NavParams
 from .models import TerrainParams, sample_terrain
 from .planner import PlannerParams
 from .run import load_config, make_robot, photo_points
+from .photos import LeafPlan, Reveal
 from .scenery import tree_scenery
 from .sim import TaskParams, simulate
 from .style import STYLES, apply_style, set_scene_flags
@@ -40,8 +41,9 @@ def setup(cfg: dict, robot_name: str, terrain_index: int, seed: int, leaf_densit
     points = photo_points(points_cfg)
     tree = generate_tree(TreeParams(crown_radius=points_cfg["crown_radius"],
                                     leaf_area_density=leaf_density), seed=seed)
-    scenery = tree_scenery(tree, points, terrain.height)
-    return robot, controller, terrain, points, task, nav, planner, scenery
+    plan = LeafPlan(tree, points, robot.camera_height)
+    scenery = tree_scenery(tree, points, terrain.height, plan.groups)
+    return robot, controller, terrain, points, task, nav, planner, scenery, (tree, plan)
 
 
 def leaf_geoms(model: mujoco.MjModel) -> list[int]:
@@ -86,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    robot, controller, terrain, points, task, nav, planner, scenery = setup(
+    robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     width, height = args.size
     inset_size = (width // 3 // 2 * 2, height // 3 // 2 * 2)
@@ -97,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     detail = {"ridged": f"ridges {100 * terrain.params.ridge_height:g} cm", "orchard": "random orchard ground",
               "hose": "flat ground with a hose", "flat": "flat ground"}[kind]
     label = f"{args.robot}, {detail}" + ("" if kind == "flat" else f", seed {args.seed}")
+    label += f", leaf density {args.leaf_density:g}"
 
     camera = mujoco.MjvCamera()
     camera.lookat[:] = [0.0, 0.0, 0.7]
@@ -104,6 +107,7 @@ def main(argv: list[str] | None = None) -> None:
     state = {"main": None, "inset": None, "next": 0.0, "writer": None, "n": 0}
     trail, gif_frames = [], []
     style = STYLES[args.style]
+    reveal = Reveal(*tree, style)
     try:
         font = ImageFont.truetype("georgia.ttf", size=max(12, height // 34))
     except OSError:
@@ -134,12 +138,14 @@ def main(argv: list[str] | None = None) -> None:
         if not trail or np.linalg.norm(pos - trail[-1]) > 0.05:
             trail.append(pos)
         mark_photos(model, stops, style["photo_done"])
+        reveal.update(model, data, stops)
 
         camera.azimuth = 100.0 + 360.0 * args.orbits * t / 100.0
         model.geom_rgba[state["leaves"], 3] = 1.0 if style.get("wireframe") else args.leaf_alpha
         state["main"].update_scene(data, camera)
         set_scene_flags(state["main"].scene, style)
         add_trail(state["main"].scene, trail, style["trail"])
+        reveal.draw(state["main"].scene, data, style["trail"])
         frame = Image.fromarray(state["main"].render())
         model.geom_rgba[state["leaves"], 3] = 1.0
         state["inset"].update_scene(data, "up")
@@ -148,14 +154,30 @@ def main(argv: list[str] | None = None) -> None:
 
         frame.paste(inset, (width - inset_size[0] - 12, 12))
         draw = ImageDraw.Draw(frame)
+        flash = reveal.flashing(data)
         draw.rectangle([width - inset_size[0] - 12, 12, width - 12, 12 + inset_size[1]],
-                       outline=style["text"], width=2)
-        draw.text((width - inset_size[0] - 4, 14 + inset_size[1]), "robot camera, looking up",
+                       outline=style["text"], width=8 if flash else 2)
+        caption = (f"photo {reveal.n_photos}: +{reveal.last_new_leaves} leaf undersides, "
+                   f"+{reveal.last_new} lemons" if flash
+                   else "robot camera, looking up")
+        draw.text((width - inset_size[0] - 4, 14 + inset_size[1]), caption,
                   fill=style["text"], font=font)
         done = sum(s["reached"] for s in stops)
         draw.text((14, 12), label, fill=style["text"], font=font)
         draw.text((14, 12 + line), f"t = {t:5.1f} s   photos {done}/{len(points)}   {args.speed:g}x speed",
                   fill=style["text"], font=font)
+        n = reveal.counts
+        rows = ((style.get("leaf_outside", style["text"]),
+                 f"leaf undersides seen from outside the crown: {n['leaves_outside_pct']:.0f} %"),
+                (style.get("leaf_found", style["text"]),
+                 f"added by the robot's photos: +{n['leaves_found_pct']:.0f} %"),
+                (style.get("fruit_found", style["text"]),
+                 f"hidden lemons found: {n['found']} of {n['total'] - n['outside']}"))
+        for k, (rgb, text) in enumerate(rows):
+            colour = tuple(int(255 * c) for c in rgb) if isinstance(rgb[0], float) else rgb
+            y = height - 14 - (len(rows) - k) * line
+            draw.ellipse([14, y + line // 4, 14 + line // 2, y + 3 * line // 4], fill=colour)
+            draw.text((14 + line, y), text, fill=style["text"], font=font)
         state["n"] += 1
         if as_gif:
             gif_frames.append(frame)
@@ -166,6 +188,8 @@ def main(argv: list[str] | None = None) -> None:
         results = simulate(robot, controller, terrain, points, task, nav, on_frame=on_frame,
                            scenery=scenery, planner=planner, build_options={"look": style["look"]})
         print(f"reached {results['n_reached']}/{results['n_points']} in {results['route_time_s']:.0f} s")
+        failed = [name for name, ok in results["validity"]["checks"].items() if not ok]
+        print("validity: " + ("all checks passed" if not failed else "FAILED " + ", ".join(failed)))
     except Done:
         pass
     if as_gif:

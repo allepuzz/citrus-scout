@@ -36,6 +36,7 @@ class GaitParams:
     max_yaw_rate: float = 0.5  # [rad/s]
     step_height: float = 0.10  # foot lift at mid swing [m]
     command_tau: float = 0.15  # low-pass on the velocity command [s]
+    max_joint_rate: float = 4.5  # how fast a joint target may move [rad/s]; below the servo limit
 
     def describe(self) -> dict:
         return asdict(self)
@@ -132,6 +133,7 @@ class HexapodController:
         self.command = np.zeros(3)
         self.neutral = robot.neutral_feet
         self.leg_phase = np.array([0.0, 0.5, 0.0, 0.5, 0.0, 0.5])  # alternating tripods
+        self.joints = leg_ik(robot, self.neutral).ravel()  # the targets last sent
 
     def foot_targets(self) -> np.ndarray:
         """(6, 3) foot centres in the chassis frame for the current phase and command."""
@@ -155,7 +157,12 @@ class HexapodController:
         """Returns the 18 joint position targets, leg by leg (coxa, femur, tibia)."""
         self.command += (np.asarray(command) - self.command) * min(1.0, dt / self.gait.command_tau)
         self.phase = (self.phase + dt / self.gait.period) % 1.0
-        return leg_ik(self.robot, self.foot_targets()).ravel()
+        wanted = leg_ik(self.robot, self.foot_targets()).ravel()
+        # A servo follows a target only so fast. Asking for more would let the
+        # simulated one, which has no speed limit of its own, move impossibly.
+        reach = self.gait.max_joint_rate * dt
+        self.joints = self.joints + np.clip(wanted - self.joints, -reach, reach)
+        return self.joints.copy()
 
 
 def navigate(controller, nav: NavParams, xy: np.ndarray, yaw: float, target: np.ndarray,
