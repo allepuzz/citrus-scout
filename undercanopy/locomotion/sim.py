@@ -91,7 +91,7 @@ def _pose(data: mujoco.MjData, chassis: int):
 def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
              task: TaskParams | None = None, nav: NavParams | None = None,
              on_frame=None, scenery=None, planner: PlannerParams | None = None,
-             build_options: dict | None = None) -> dict:
+             build_options: dict | None = None, explorer=None) -> dict:
     """Drive the route and return the metrics of HYPOTHESES.md (addendum of 2026-12-12).
 
     ``on_frame(model, data, stops)`` is called after every control step, for
@@ -117,7 +117,9 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     clearance = terrain.params.trunk_radius + robot.half_width + task.trunk_margin
     orchard = terrain.params.kind == "orchard"
     grid = GridMap(terrain, robot, planner) if orchard else None
-    order = order_points(points, np.array(task.start_xy))
+    order = order_points(points, np.array(task.start_xy)) if len(points) else []
+    if explorer is not None:
+        explorer.bind(grid, clearance)
 
     monitor = ValidityMonitor(model, data, robot)
     torque_max = model.actuator_forcerange[:, 1].copy()
@@ -175,10 +177,19 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
 
     moving_omega, n_waypoints = [], 0
     here = np.array(task.start_xy, dtype=float)  # last planned position, for the straight legs
-    for photo in order:
+    def goals():
+        """The fixed photo points in order or, with an explorer, wherever it asks to go next."""
+        if explorer is None:
+            yield from ((int(k), points[k]) for k in order)
+            return
+        k = 0
+        while (goal := explorer.next_goal(xy)) is not None:
+            yield k, goal
+            k += 1
+
+    for photo, goal in goals():
         if state["tipped"]:
             break
-        goal = points[photo]
         if orchard:
             path = grid.plan(xy, goal)
         else:
@@ -186,6 +197,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
             here = goal
         if path is None:
             stops.append({"point": int(photo), "reached": False, "blocked": True, "travel_time": 0.0})
+            if explorer is not None:
+                explorer.failed()
             continue
         n_waypoints += len(path)
         t_start, reached, k = data.time, False, 0
@@ -208,11 +221,17 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
             xy, yaw = window[-1][0], window[-1][1]
             stop.update(peak_omega_deg_s=max(w[3] for w in window),
                         tilt_deg=float(np.mean([w[2] for w in window])),
-                        error_m=float(np.linalg.norm(goal - xy)))
+                        error_m=float(np.linalg.norm(goal - xy)),
+                        xy=[float(xy[0]), float(xy[1])])
+            if explorer is not None:
+                stop["new_cells"] = explorer.photo(model, data)
+                stop["value"] = explorer.last_value
+        elif explorer is not None:
+            explorer.failed()
         stops.append(stop)
 
     done = [s for s in stops if s["reached"]]
-    n = len(points)
+    n = len(points) if explorer is None else len(stops)
     return {
         "n_points": n,
         "n_reached": len(done),
@@ -230,5 +249,6 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         "shutter_tilt_deg_max": float(np.max([s["tilt_deg"] for s in done])) if done else None,
         "n_waypoints": n_waypoints,
         "validity": monitor.report(),
+        "exploration": explorer.summary() if explorer is not None else None,
         "stops": stops,
     }
