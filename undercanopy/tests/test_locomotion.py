@@ -97,6 +97,27 @@ def test_robot_reaches_points_on_flat_ground_and_is_deterministic(robot):
     assert a == b
 
 
+def test_each_photograph_carries_the_camera_pose():
+    stop = simulate(RoverParams(), None, FLAT, np.array([[0.0, -1.8]]))["stops"][0]
+    rot = np.array(stop["camera_rot"])  # rows: image right, image down, optical axis
+    assert np.allclose(rot @ rot.T, np.eye(3), atol=1e-9) and np.linalg.det(rot) > 0
+    assert rot[2] == pytest.approx([0.0, 0.0, 1.0], abs=0.01)  # looking straight up
+    assert rot[0] == pytest.approx([0.0, 1.0, 0.0], abs=0.05)  # the robot drove along +y
+    assert stop["camera_pos"] == pytest.approx([0.0, -1.8, RoverParams().camera_height], abs=0.11)
+    assert 0.0 <= stop["peak_speed_m_s"] < 0.01
+
+
+def test_the_shutter_waits_for_a_still_camera_and_not_for_ever():
+    point = np.array([[0.0, -1.8]])
+    plain = simulate(HexapodParams(), None, FLAT, point)
+    assert plain["shutter_wait_s_mean"] == TaskParams().settle_time and plain["n_not_still"] == 0
+    waited = simulate(HexapodParams(), None, FLAT, point, TaskParams(still_rate_deg_s=0.25))
+    stop = waited["stops"][0]
+    assert stop["still"] and 1.0 <= stop["wait_s"] < 5.0 and stop["peak_omega_deg_s"] < 0.25
+    never = simulate(HexapodParams(), None, FLAT, point, TaskParams(still_rate_deg_s=0.0))
+    assert never["stops"][0]["wait_s"] == pytest.approx(5.0) and never["n_not_still"] == 1
+
+
 def test_hexapod_walks_sideways_without_turning():
     robot = HexapodParams()
     model, data = build(robot, FLAT, START, 0.0)
@@ -473,3 +494,54 @@ def test_project_puts_a_point_ahead_at_the_centre_and_scales_with_depth():
     assert np.allclose(xy[2], [320, 215])  # twice as far, half the offset
     assert xy[3][0] > 320  # forward x up points to the camera's right
     assert depth[4] < 0
+
+
+# --------------------------------------------------------------- leaves seen
+
+
+def test_blur_leaves_a_still_camera_sharp_and_grows_with_speed_and_nearness():
+    from locomotion.leaves_seen import blur_px
+    from undercanopy.camera import upward_camera
+
+    cam = upward_camera(0.0, 0.0, 0.3)
+    points = np.array([[0.0, 0.0, 1.3], [0.0, 0.0, 2.3], [0.0, 0.0, 0.0]])
+    assert blur_px(cam, points, 0.0, 0.0, 0.01)[:2] == pytest.approx([0.0, 0.0])
+    turning = blur_px(cam, points, 0.1, 0.0, 0.01)
+    assert turning[:2] == pytest.approx([0.1 * 0.01 * cam.focal_px] * 2)  # depth does not matter
+    sliding = blur_px(cam, points, 0.0, 0.1, 0.01)
+    assert sliding[0] == pytest.approx(2 * sliding[1]) and np.isinf(sliding[2])
+
+
+def test_a_level_robot_camera_sees_what_the_leaf_study_camera_sees():
+    from locomotion.leaves_seen import leaves_seen, stop_camera, undersides
+    from undercanopy.camera import upward_camera
+    from undercanopy.leaves import LeafParams
+    from undercanopy.tree import TreeParams, generate_tree
+    from undercanopy.visibility import Scene
+
+    tree = generate_tree(TreeParams(leaf_area_density=1.0), seed=0)
+    intrinsics = {"hfov_deg": 66.0, "width": 4608, "height": 2592}
+    cfg = {"camera": intrinsics, "exposure_s": [0.01],
+           "leaves": {"n_side": 3, "min_visible_frac": 0.5, "min_px_per_mm": [0.25, 0.5]}}
+    grid = [upward_camera(0.6, 0.0, 0.3, **intrinsics), upward_camera(-0.6, 0.6, 0.3, **intrinsics)]
+    still = {"reached": True, "peak_omega_deg_s": 0.0, "peak_speed_m_s": 0.0}
+    stops = [{**still, "point": 0, "camera_pos": grid[0].position.tolist(),
+              "camera_rot": grid[0].rotation.tolist()},
+             {"point": 1, "reached": False}]
+    assert np.array_equal(undersides(Scene(tree), stop_camera(stops[0], intrinsics), LeafParams(), 0.25),
+                          undersides(Scene(tree), grid[0], LeafParams(), 0.25))
+    outside = np.zeros(len(tree.leaf_centres))
+    seen = leaves_seen(tree, stops, grid, cfg, outside)
+    for t in ("0.25", "0.5"):
+        assert seen["posed"][t] == seen["reached"][t] == seen["blurred_10ms"][t]
+        assert 0 < seen["reached"][t]["lower"] < seen["grid"][t]["lower"]
+        assert seen["grid"][t]["hidden"] == seen["grid"][t]["lower"]  # nothing seen from outside
+    # A camera that turns during the exposure sees less sharply, never more.
+    stops[0]["peak_omega_deg_s"] = 30.0
+    shaken = leaves_seen(tree, stops, grid, cfg, outside)
+    assert shaken["blurred_10ms"]["0.5"]["lower"] < seen["blurred_10ms"]["0.5"]["lower"]
+    assert shaken["posed"] == seen["posed"]
+    # A tree on a raised bed is lifted with the ground the robot stands on.
+    lifted = [{**stops[0], "camera_pos": (grid[0].position + [0.0, 0.0, 0.2]).tolist(),
+               "peak_omega_deg_s": 0.0}, stops[1]]
+    assert leaves_seen(tree, lifted, grid, cfg, outside, ground=0.2)["posed"] == seen["posed"]
