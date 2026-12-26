@@ -223,3 +223,145 @@ the first addendum of this date. The first run stays in the README.
 - Rigid ground and rigid obstacles. No mud, loose soil, grass or weeds.
 - The planner knows the map exactly. A real robot would have to perceive it.
 - Exploratory: no thresholds, nothing to confirm or refute.
+
+---
+
+## Addendum, 2026-12-14: exploring robot, third robot, date
+
+Written **after** the first exploring runs of 2026-12-13, so nothing here
+predates its results. Exploratory, no thresholds.
+
+- **Date.** The author moved the final date to **2026-12-31** on 2026-12-12.
+- **Third robot.** `steer_rover`, four independently steered wheels, 13.5 kg
+  against 12 kg. It joins both comparisons; task and metrics do not change.
+- **Robot models.** Every degree of freedom is a joint with its own motor.
+  Motor torque falls linearly to zero at top speed. Each run is checked for
+  physical validity (`locomotion/validity.py`).
+- **Exploring robot.** No photo grid is given. The robot maps tree and sky on
+  a ground grid from its own photos and stops when the outline is closed.
+  Two fixed rules, nothing learnt: go to the nearest open edge, or go where a
+  photo is worth most for the distance.
+- **Photo value.** Share of the photo's footprint known to be under the tree,
+  halved for each earlier photo that covered the same cell.
+- **Measure.** Leaf undersides hidden from outside the crown that each photo
+  is the first to see, at leaf density 4.
+- **Limits.** Tree against sky is read by ray casting on the true tree, with
+  no error. Two other ways of valuing a photo were tried and dropped before
+  this one, so the value was chosen with the results in view.
+
+---
+
+## Addendum, 2026-12-15: a hexapod that feels the ground
+
+Written before `hexapod_touch` exists or has run. Decided by the author after
+watching the open-loop hexapod rock on a ridge without advancing.
+
+- **Why.** Measured on one stuck stretch: no joint at its limit, motors not
+  saturated, body not touching, but only 2.2 feet down on average and 20 cm of
+  relief between the feet. The machine is able; the gait is blind.
+- **What is added.** A fourth robot, `hexapod_touch`: the same body, legs,
+  motors and mass as `hexapod`, with another controller.
+- **Sensors.** A contact switch in each foot and the body's roll and pitch.
+  Both are read from the simulator without noise or delay. Their mass is
+  ignored.
+- **Rules, nothing learnt.** A swinging foot comes down until it touches,
+  instead of stopping at a fixed height. A standing foot that loses the ground
+  reaches down for it. The body is levelled from the measured tilt.
+- **What does not change.** Task, metrics, terrains, planner and navigation.
+  `hexapod` stays in every comparison as the open-loop reference, and the
+  definition of "open loop" above still describes it and the rovers.
+- **Limit, stated in advance.** The controller's constants will be tuned on
+  orchard grounds, so its results are those of a tuned controller.
+
+---
+
+## Addendum, 2026-12-20: grounds the touch controller has not seen
+
+Written before any run on orchard grounds 20 to 39. No locomotion result file
+holds a seed above 19; the leaf sweeps use seeds up to 29, but for trees only.
+
+- **Why.** The constants of `hexapod_touch` were tuned on orchard grounds 0 to
+  7, which are among the twenty it was then compared on.
+- **What is added.** The same comparison of the four robots on twenty new
+  grounds, seeds 20 to 39 (`configs/locomotion_orchard_heldout.yaml`).
+- **What does not change.** Ground generator, robots, controllers and their
+  constants, planner, task and metrics. Nothing in `locomotion/control.py` or
+  `locomotion/models.py` is touched between this addendum and the run.
+- **Reporting.** Next to the first twenty grounds, not pooled with them.
+  Exploratory, no thresholds.
+- **Limit, stated in advance.** These are new draws from the same generator,
+  not another kind of ground.
+
+---
+
+## Addendum, 2026-12-21: what each robot's photographs see of the leaves
+
+Written before any run of this measure. Already known when writing: points
+reached, tilt and rotation at the shutter on orchard grounds 0 to 39. The
+choices below are the implementer's.
+
+- **Why.** The leaf study takes 20 level photographs, one exactly at each
+  point. The robot study says which points a robot reaches and how it stands
+  there. Neither says how much leaf a robot's own photographs see.
+- **What is added.** Each orchard run is repeated, unchanged, to record the
+  camera at every photograph: position, orientation, and its peak angular and
+  linear speed in the shutter window. The photographs are then cast on a tree.
+- **Tree.** That of the leaf study, tree seed equal to ground seed, at leaf
+  densities **2 and 4**. It stands on z = 0 and does not touch the robot.
+- **Measure.** Share of all leaf undersides seen at threshold T, and the part
+  of it hidden from the aerial and exterior views. T = 0.25, 0.5 and 1.0 px/mm,
+  as in the leaf study.
+- **Four sets of photographs per run**, so the loss can be split:
+  1. `grid`: the 20 level photographs of the leaf study;
+  2. `reached`: the same, only at the points the robot reached;
+  3. `posed`: the robot's real camera at each stop, with its position, height,
+     heading and tilt;
+  4. `blurred`: `posed`, with resolution divided by the blur length in pixels
+     when that is above one.
+- **Blur.** `(angular speed + linear speed / depth) * exposure * focal_px`,
+  taken as the same in every direction, which is an upper bound. Exposure
+  **1/100 s** and **1/30 s**: both are assumptions, not measured under a tree.
+- **Reporting.** Grounds 0 to 19 and 20 to 39 side by side, not pooled. Mean
+  and 95 % Student-t interval over grounds; differences from `grid` paired by
+  ground. Exploratory, no thresholds.
+- **Limits, stated in advance.** The pose is read from the simulator without
+  error. No focus, light or rolling-shutter model. One tree shape. Rotation at
+  the shutter is already known to be small, so little blur is expected at rest.
+
+---
+
+## Addendum, 2026-12-21 (second): the tree stands on its ground
+
+Written after one practice ground outside the study (seed 100) and before any
+run on grounds 0 to 39.
+
+- **What was seen.** On that ground a raised bed lifts the soil 0.2 to 0.36 m
+  under the tree. With the tree on z = 0 the camera stood above the crown
+  skirt, and that, not tilt, took most of what the photographs lost.
+- **Correction.** The tree is lifted by the height of the ground at the trunk,
+  as a tree planted on a bed is. Rings, furrows and roughness still move the
+  camera relative to the tree.
+- **Nothing else changes.**
+
+---
+
+## Addendum, 2026-12-21 (third): shoot when the camera is still
+
+Written **after** the leaves-seen runs on grounds 0 to 39 and after two
+practice grounds outside the study (seeds 101 and 102). Decided by the author
+on seeing them.
+
+- **What was seen.** One second after stopping, the hexapods still turn about
+  2 deg/s on orchard ground, the rovers 0.2. At 1/30 s that blur halves what
+  `hexapod_touch` sees. On the practice grounds the turning falls to about
+  0.2 deg/s after two seconds: it is settling, not a fault of the machine.
+- **New shutter rule, for every robot.** After the stop command the robot
+  waits at least the 1 s of before, then until its gyroscope has read below
+  **0.25 deg/s** for 0.2 s, and at most **5 s**. Then it shoots, still or not.
+- **Why 0.25 deg/s.** It is half a pixel of blur at 1/30 s with this camera.
+- **What does not change.** Robots, controllers, grounds, planner, the
+  measure and its four sets of photographs. The gyroscope is read from the
+  simulator without noise.
+- **Reporting.** Next to the fixed 1 s wait, not instead of it. The wait is
+  part of the route time. Photographs taken at the 5 s limit are counted.
+- **Limit.** The rule and its threshold were chosen with the result in view.

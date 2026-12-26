@@ -36,7 +36,8 @@ METRICS = [  # key in results, column, axis label, scale
     ("energy_per_m_J", "energy_per_m_J", "energy per metre [J/m]", 1.0),
     ("moving_rms_omega_deg_s", "moving_omega_deg_s", "camera rotation while moving, RMS [deg/s]", 1.0),
 ]
-COLOURS = {"rover": "#D55E00", "hexapod": "#0072B2"}
+COLOURS = {"rover": "#D55E00", "steer_rover": "#E69F00", "hexapod": "#0072B2",
+           "hexapod_touch": "#56B4E9"}
 
 
 def load_latest_run(path: Path) -> list[dict]:
@@ -95,13 +96,14 @@ def main() -> None:
         for j, robot in enumerate(robots):
             sel = [next(r for r in rows if r["terrain"] == t and r["robot"] == robot) for t in order]
             err = [0 if np.isnan(r[f"{col}_ci"]) else r[f"{col}_ci"] for r in sel]
-            ax.bar(x + (j - 0.5) * 0.38, [r[col] for r in sel], 0.36, yerr=err, capsize=2,
+            step = 0.76 / len(robots)
+            ax.bar(x + (j - (len(robots) - 1) / 2) * step, [r[col] for r in sel], 0.95 * step, yerr=err, capsize=2,
                    label=robot, color=COLOURS.get(robot))
         ax.set_xticks(x, order, rotation=20, ha="right", fontsize=8)
         ax.set_title(label, fontsize=10)
         ax.grid(axis="y", alpha=0.3)
-    axes[0][0].legend()
-    fig.suptitle("Rover and hexapod on the photo route (mean over seeds, 95 % CI)")
+    axes[1][0].legend(loc="upper left", fontsize=8)  # the one panel with room for it
+    fig.suptitle("Robots on the photo route (mean over seeds, 95 % CI)")
     fig.tight_layout()
     fig.savefig(ROOT / "analysis" / "figures" / f"fig_{src.stem}.png", dpi=150)
 
