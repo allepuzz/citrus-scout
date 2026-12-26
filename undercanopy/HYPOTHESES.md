@@ -223,3 +223,71 @@ the first addendum of this date. The first run stays in the README.
 - Rigid ground and rigid obstacles. No mud, loose soil, grass or weeds.
 - The planner knows the map exactly. A real robot would have to perceive it.
 - Exploratory: no thresholds, nothing to confirm or refute.
+
+---
+
+## Addendum, 2026-12-14: exploring robot, third robot, date
+
+Written **after** the first exploring runs of 2026-12-13, so nothing here
+predates its results. Exploratory, no thresholds.
+
+- **Date.** The author moved the final date to **2026-12-31** on 2026-12-12.
+- **Third robot.** `steer_rover`, four independently steered wheels, 13.5 kg
+  against 12 kg. It joins both comparisons; task and metrics do not change.
+- **Robot models.** Every degree of freedom is a joint with its own motor.
+  Motor torque falls linearly to zero at top speed. Each run is checked for
+  physical validity (`locomotion/validity.py`).
+- **Exploring robot.** No photo grid is given. The robot maps tree and sky on
+  a ground grid from its own photos and stops when the outline is closed.
+  Two fixed rules, nothing learnt: go to the nearest open edge, or go where a
+  photo is worth most for the distance.
+- **Photo value.** Share of the photo's footprint known to be under the tree,
+  halved for each earlier photo that covered the same cell.
+- **Measure.** Leaf undersides hidden from outside the crown that each photo
+  is the first to see, at leaf density 4.
+- **Limits.** Tree against sky is read by ray casting on the true tree, with
+  no error. Two other ways of valuing a photo were tried and dropped before
+  this one, so the value was chosen with the results in view.
+
+---
+
+## Addendum, 2026-12-15: a hexapod that feels the ground
+
+Written before `hexapod_touch` exists or has run. Decided by the author after
+watching the open-loop hexapod rock on a ridge without advancing.
+
+- **Why.** Measured on one stuck stretch: no joint at its limit, motors not
+  saturated, body not touching, but only 2.2 feet down on average and 20 cm of
+  relief between the feet. The machine is able; the gait is blind.
+- **What is added.** A fourth robot, `hexapod_touch`: the same body, legs,
+  motors and mass as `hexapod`, with another controller.
+- **Sensors.** A contact switch in each foot and the body's roll and pitch.
+  Both are read from the simulator without noise or delay. Their mass is
+  ignored.
+- **Rules, nothing learnt.** A swinging foot comes down until it touches,
+  instead of stopping at a fixed height. A standing foot that loses the ground
+  reaches down for it. The body is levelled from the measured tilt.
+- **What does not change.** Task, metrics, terrains, planner and navigation.
+  `hexapod` stays in every comparison as the open-loop reference, and the
+  definition of "open loop" above still describes it and the rovers.
+- **Limit, stated in advance.** The controller's constants will be tuned on
+  orchard grounds, so its results are those of a tuned controller.
+
+---
+
+## Addendum, 2026-12-20: grounds the touch controller has not seen
+
+Written before any run on orchard grounds 20 to 39. No locomotion result file
+holds a seed above 19; the leaf sweeps use seeds up to 29, but for trees only.
+
+- **Why.** The constants of `hexapod_touch` were tuned on orchard grounds 0 to
+  7, which are among the twenty it was then compared on.
+- **What is added.** The same comparison of the four robots on twenty new
+  grounds, seeds 20 to 39 (`configs/locomotion_orchard_heldout.yaml`).
+- **What does not change.** Ground generator, robots, controllers and their
+  constants, planner, task and metrics. Nothing in `locomotion/control.py` or
+  `locomotion/models.py` is touched between this addendum and the run.
+- **Reporting.** Next to the first twenty grounds, not pooled with them.
+  Exploratory, no thresholds.
+- **Limit, stated in advance.** These are new draws from the same generator,
+  not another kind of ground.
