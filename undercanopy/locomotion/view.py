@@ -16,7 +16,7 @@ import mujoco
 import mujoco.viewer
 
 from .photos import Reveal
-from .render import leaf_geoms, mark_photos, setup
+from .render import leaf_geoms, mark_photos, random_seed, setup
 from .style import STYLES, apply_style, set_scene_flags
 from .run import load_config
 from .sim import simulate
@@ -27,7 +27,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("config")
     parser.add_argument("--robot", required=True)
     parser.add_argument("--terrain", type=int, default=0)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=None,
+                        help="ground and tree; a new one is drawn each time if not given")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--leaf-density", type=float, default=2.0)
     parser.add_argument("--leaf-alpha", type=float, default=0.45)
@@ -37,6 +38,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
+    if args.seed is None:
+        args.seed = random_seed()
+        print(f"seed {args.seed}")
     robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     state = {"viewer": None, "wall": None}
