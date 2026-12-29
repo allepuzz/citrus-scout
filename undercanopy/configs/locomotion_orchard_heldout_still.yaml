@@ -1,0 +1,106 @@
+# The same runs as locomotion_orchard_heldout.yaml with the shutter rule of HYPOTHESES.md,
+# third addendum of 2026-12-21: shoot once the camera is still.
+# The comparison of configs/locomotion_orchard.yaml on twenty grounds that no
+# controller was tuned on. Design: HYPOTHESES.md, addendum of 2026-12-20.
+# Everything but the seeds is the same as in that file.
+seeds:
+  start: 20
+  count: 20      # each seed is a different orchard ground
+
+# Photo points: the under-canopy grid of configs/leaf_sweep.yaml (20 points).
+points:
+  crown_radius: 1.8
+  spacing: 0.6
+  edge_margin: 0.2
+  trunk_clearance: 0.3
+
+task:
+  reach_tolerance: 0.10   # m
+  point_timeout: 60.0     # s
+  settle_time: 1.0        # s between the stop command and the shutter
+  shutter_window: 0.2     # s
+  still_rate_deg_s: 0.25  # deg/s; wait on after settle_time until the gyroscope reads below this
+  still_window: 0.2       # s
+  settle_max: 5.0         # s
+  trunk_margin: 0.10      # m
+
+nav:
+  slow_radius: 0.25
+  yaw_gain: 2.0
+  turn_in_place_above: 0.5   # rad, rover only
+
+planner:
+  cell: 0.05              # m
+  stone_clearance: 0.25   # m, same for both robots
+  margin: 0.05            # m
+
+robots:
+  rover:
+    params:
+      total_mass: 12.0
+      wheel_radius: 0.10
+      wheelbase: 0.30
+      track: 0.44
+      max_wheel_torque: 12.0   # N m
+    drive:
+      max_speed: 0.5           # m/s
+      max_yaw_rate: 1.0        # rad/s
+  steer_rover:               # four steered wheels; other values are the defaults in locomotion/
+    params:
+      total_mass: 13.5         # four steering servos and forks more than the rover
+    drive:
+      max_speed: 0.5           # m/s
+      max_yaw_rate: 1.0        # rad/s
+  hexapod:
+    params:
+      total_mass: 12.0
+      coxa: 0.06
+      femur: 0.18
+      tibia: 0.30
+      body_height: 0.22
+      max_joint_torque: 25.0   # N m
+    gait:
+      period: 0.8              # s
+      max_speed: 0.25          # m/s
+      max_yaw_rate: 0.5        # rad/s
+      step_height: 0.10        # m
+  hexapod_touch:             # the hexapod's body, with foot switches and levelling
+    params:
+      total_mass: 12.0
+      coxa: 0.06
+      femur: 0.18
+      tibia: 0.30
+      body_height: 0.22
+      max_joint_torque: 25.0   # N m
+    gait:
+      period: 0.8              # s
+      max_speed: 0.25          # m/s
+      max_yaw_rate: 0.5        # rad/s
+      step_height: 0.10        # m
+      descend_rate: 0.7        # m/s, a foot coming down to find the ground
+      search_depth: 0.12       # m below its flat-ground height
+
+terrains:
+  - kind: orchard
+    rough_std: 0.015              # m
+    rough_corr: 0.15              # m
+    ridge_sigma: [0.12, 0.25]     # m, half-width of rings and furrows
+    basin_prob: 0.7
+    basin_radius: [1.0, 1.7]      # m
+    basin_height: [0.05, 0.15]    # m
+    bed_prob: 0.5
+    bed_half_width: [0.8, 1.2]    # m
+    bed_height: [0.08, 0.20]      # m
+    furrow_prob: 0.5
+    furrow_offset: [1.6, 2.2]     # m from the row line
+    furrow_depth: [0.05, 0.12]    # m
+    n_stones: [4, 12]
+    stone_radius: [0.04, 0.12]    # m
+    stone_height: [0.03, 0.08]    # m
+    n_branches: [0, 3]
+    branch_radius: [0.01, 0.025]  # m
+    branch_length: [0.5, 1.5]     # m
+    n_hoses: [1, 2]
+    hose_radius: 0.008            # m
+    orchard_hose_offset: [0.2, 0.8]
+    n_lemons: [5, 20]

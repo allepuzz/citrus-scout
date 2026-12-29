@@ -1,0 +1,32 @@
+# What each robot's photographs see of the leaves. Design: HYPOTHESES.md,
+# addendum of 2026-12-21. Used together with a locomotion config, which gives
+# the grounds, the robots and the photo points. Tree, camera, outside views and
+# leaf rules are those of configs/leaf_sweep.yaml.
+tree:
+  n_fruits: 150
+  leaf_shell_frac: 0.5
+  fruit_interior_frac: 0.5
+
+leaf_area_density: [2.0, 4.0]   # m^2/m^3
+
+camera:
+  hfov_deg: 66.0
+  width: 4608
+  height: 2592
+
+views:
+  aerial:
+    altitude: 10.0
+    n_oblique: 4
+    oblique_deg: 45.0
+  exterior:
+    standoff: 2.5
+    camera_height: 1.5
+    n_views: 8
+
+leaves:
+  n_side: 3
+  min_visible_frac: 0.5
+  min_px_per_mm: [0.25, 0.5, 1.0]
+
+exposure_s: [0.01, 0.0333]   # assumed, not measured under a tree

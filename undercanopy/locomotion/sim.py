@@ -21,6 +21,11 @@ class TaskParams:
     point_timeout: float = 60.0  # give up on a point after this long [s]
     settle_time: float = 1.0  # wait after the stop command before the shutter [s]
     shutter_window: float = 0.2  # length of the measurement window [s]
+    # With a rate given, the robot goes on waiting after ``settle_time`` until its
+    # gyroscope has read below it for ``still_window``, and for ``settle_max`` at most.
+    still_rate_deg_s: float | None = None
+    still_window: float = 0.2  # [s]
+    settle_max: float = 5.0  # [s] after the stop command
     trunk_margin: float = 0.10  # clearance kept between the robot side and the trunk [m]
     start_xy: tuple[float, float] = (0.0, -2.4)
     start_yaw: float = float(np.pi / 2)
@@ -115,6 +120,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
     else:
         controller = HexapodController(robot, controller_params)
     chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
+    camera = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "camera")
+    velocity = np.zeros(6)  # of the camera, angular then linear
     act_dof = model.jnt_dofadr[model.actuator_trnid[:, 0]]
     substeps = int(round(task.control_dt / task.timestep))
     clearance = terrain.params.trunk_radius + robot.half_width + task.trunk_margin
@@ -242,10 +249,27 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         stop = {"point": int(photo), "reached": reached, "blocked": False,
                 "travel_time": data.time - t_start}
         if reached:
+            turning = []  # the gyroscope since the stop command
             for _ in range(int(round(task.settle_time / task.control_dt))):
-                xy, yaw, tilt, _ = advance(zero)
-            window = [advance(zero) for _ in range(int(round(task.shutter_window / task.control_dt)))]
+                xy, yaw, tilt, omega = advance(zero)
+                turning.append(omega)
+            if task.still_rate_deg_s is not None:
+                n_still = int(round(task.still_window / task.control_dt))
+                while (max(turning[-n_still:]) >= task.still_rate_deg_s
+                       and len(turning) * task.control_dt < task.settle_max):
+                    turning.append(advance(zero)[3])
+                stop.update(wait_s=len(turning) * task.control_dt,
+                            still=bool(max(turning[-n_still:]) < task.still_rate_deg_s))
+            window, speed = [], 0.0
+            for _ in range(int(round(task.shutter_window / task.control_dt))):
+                window.append(advance(zero))
+                mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, camera, velocity, 0)
+                speed = max(speed, float(np.linalg.norm(velocity[3:])))
             xy, yaw = window[-1][0], window[-1][1]
+            # The lens: x forward, y left, z up in the chassis, looking along z.
+            stop.update(camera_pos=data.xpos[camera].tolist(),
+                        camera_rot=data.xmat[camera].reshape(3, 3).T.tolist(),
+                        peak_speed_m_s=speed)
             stop.update(peak_omega_deg_s=max(w[3] for w in window),
                         tilt_deg=float(np.mean([w[2] for w in window])),
                         error_m=float(np.linalg.norm(goal - xy)),
@@ -274,6 +298,8 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
         "shutter_peak_omega_deg_s_max": float(np.max([s["peak_omega_deg_s"] for s in done])) if done else None,
         "shutter_tilt_deg_mean": float(np.mean([s["tilt_deg"] for s in done])) if done else None,
         "shutter_tilt_deg_max": float(np.max([s["tilt_deg"] for s in done])) if done else None,
+        "shutter_wait_s_mean": float(np.mean([s.get("wait_s", task.settle_time) for s in done])) if done else None,
+        "n_not_still": sum(not s.get("still", True) for s in done),
         "n_waypoints": n_waypoints,
         "validity": monitor.report(),
         "exploration": explorer.summary() if explorer is not None else None,
