@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> None:
     state = {"main": None, "inset": None, "next": 0.0, "writer": None, "n": 0}
     trail, gif_frames = [], []
     style = STYLES[args.style]
-    reveal = Reveal(*tree, style)
+    reveal = Reveal(*tree, style, lift=float(terrain.height(0.0, 0.0)))
     try:
         font = ImageFont.truetype("georgia.ttf", size=max(12, height // 34))
     except OSError:

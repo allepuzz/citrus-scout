@@ -6,8 +6,9 @@ study) or hidden from them. Each photograph the robot takes lights up the
 hidden ones it sees. "Seen" means the same as in ``undercanopy``: found by ray
 casting, and for a leaf underside at 0.5 px/mm or better.
 
-Two simplifications, both about where the camera is. Fruit is tested from the
-camera's true position, taken as level. Leaves have to be split into meshes
+The tree stands on the ground at its trunk (``lift``), like the trunk of the
+terrain. Two simplifications, both about where the camera is. Fruit is tested
+from the camera's true position, taken as level. Leaves have to be split into meshes
 before the run, so they are tested from the planned photo point at the camera
 height above flat ground; the robot stops within its reach tolerance of it.
 Nothing here feeds back into the simulation.
@@ -109,8 +110,9 @@ class LeafPlan:
 
 class Reveal:
     def __init__(self, tree: Tree, plan: LeafPlan, style: dict, flash_time: float = 1.5,
-                 reach: float = 2.2):
+                 reach: float = 2.2, lift: float = 0.0):
         self.tree, self.scene, self.plan = tree, Scene(tree), plan
+        self.lift = np.array([0.0, 0.0, lift])  # the tree's ground above z = 0
         self.outside = visible_from_any(self.scene, outside_views(tree))
         self.leaf_found = np.zeros(len(plan.groups), dtype=bool)
         self.leaf_colours = {"outside": style.get("leaf_outside", (0.45, 0.45, 0.45)),
@@ -158,7 +160,9 @@ class Reveal:
             position = data.body("camera").xpos.copy()
             self.last_camera = Camera.look_at(position, position + [0.0, 0.0, 1.0],
                                               up=np.array([1.0, 0.0, 0.0]), **INTRINSICS)
-            new = visible_fruits(self.scene, self.last_camera) & ~self.outside & ~self.found
+            from_tree = Camera.look_at(position - self.lift, position - self.lift + [0.0, 0.0, 1.0],
+                                       up=np.array([1.0, 0.0, 0.0]), **INTRINSICS)
+            new = visible_fruits(self.scene, from_tree) & ~self.outside & ~self.found
             self.found |= new
             self.last_new, self.last_time = int(new.sum()), data.time
         self.paint(model)
@@ -170,7 +174,7 @@ class Reveal:
         forward = (np.array(eyes[0].forward) + np.array(eyes[1].forward)) / 2
         up = (np.array(eyes[0].up) + np.array(eyes[1].up)) / 2
         focal = size[1] / 2 * eyes[0].frustum_near / eyes[0].frustum_top
-        xy, depth = project(self.tree.fruit_centres, position, forward, up, focal, size)
+        xy, depth = project(self.tree.fruit_centres + self.lift, position, forward, up, focal, size)
         found = tuple(int(255 * c) for c in self.colours["found"])
         grey = tuple(int(255 * c) for c in self.colours["outside"])
         for i in np.argsort(-depth):  # far ones first

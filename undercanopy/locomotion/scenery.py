@@ -23,7 +23,8 @@ def tree_scenery(tree: Tree, points: np.ndarray, ground_height=None,
     """(asset xml, worldbody xml): leaves in three shades, branches, fruit, photo markers.
 
     Leaf quads are written with both windings so they show from above and below.
-    ``ground_height(x, y)`` places the photo markers on uneven ground.
+    ``ground_height(x, y)`` places the photo markers on uneven ground and lifts
+    the tree to the ground at its trunk, where the terrain's trunk stands.
     ``leaf_groups`` splits the leaves into those sets of indices, one mesh each
     (``leaves0``, ``leaves1``, ...), so that each set can be recoloured later.
     """
@@ -56,6 +57,8 @@ def tree_scenery(tree: Tree, points: np.ndarray, ground_height=None,
     for i, c in enumerate(tree.fruit_centres):
         world += (f'<geom name="fruit{i}" type="sphere" pos="{_numbers(c, ".4f")}" size="{p.fruit_radius}" '
                   f'{NO_CONTACT} rgba="0.95 0.85 0.1 1"/>')
+    lift = float(ground_height(0.0, 0.0)) if ground_height is not None else 0.0
+    world = f'<body name="tree" pos="0 0 {lift:.4f}">{world}</body>'
     for i, (x, y) in enumerate(points):
         z = float(ground_height(x, y)) if ground_height is not None else 0.0
         world += (f'<geom name="photo{i}" type="cylinder" pos="{x:.3f} {y:.3f} {z + 0.003:.4f}" '

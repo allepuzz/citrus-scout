@@ -365,3 +365,24 @@ on seeing them.
 - **Reporting.** Next to the fixed 1 s wait, not instead of it. The wait is
   part of the route time. Photographs taken at the 5 s limit are counted.
 - **Limit.** The rule and its threshold were chosen with the result in view.
+
+---
+
+## Addendum, 2026-12-22: the exploring robot on twenty grounds
+
+Written before any exploring run on grounds 20 to 39. So far the exploring
+robot has run on grounds 3, 4 and 5 only, and its rule for valuing a photo was
+chosen with those results in view.
+
+- **What is added.** The four robots, each with both rules (nearest open edge,
+  most valuable photo), on orchard grounds 20 to 39 at leaf density 4.
+- **What does not change.** Explorer, its constants, robots, controllers,
+  ground generator, and the fixed 1 s wait before the shutter. The measure is
+  that of the addendum of 2026-12-14: leaf undersides hidden from outside that
+  each photo is the first to see, from a level camera where the robot stopped.
+- **Reported.** Undersides added after 10 and after 20 photos, photos taken,
+  goals dropped, route time. Mean and 95 % Student-t interval over grounds;
+  value minus nearest paired by ground. Exploratory, no thresholds.
+- **Limits, stated in advance.** The route runs on these grounds are already
+  known. The tree stands on z = 0 here, not on its ground, as in the first
+  exploring runs; tree against sky is read from the true tree.
