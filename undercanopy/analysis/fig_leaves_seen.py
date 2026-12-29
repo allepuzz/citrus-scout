@@ -27,7 +27,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fig_h1 import ROOT, mean_ci  # noqa: E402
-from fig_locomotion import COLOURS, load_latest_run  # noqa: E402
+from fig_locomotion import COLOURS, DRAWN, load_latest_run  # noqa: E402
 
 ROBOTS = ("steer_rover", "rover", "hexapod_touch", "hexapod")
 SHOWN = "0.5"  # px/mm, the threshold of the printed table and the figure
@@ -99,13 +99,13 @@ def main() -> None:
     fig, axes = plt.subplots(1, len(panels), figsize=(4.2 * len(panels), 3.8), sharey=True, squeeze=False)
     width = 0.8 / len(sets)
     for ax, (grounds, density, _) in zip(axes[0], panels):
-        for i, robot in enumerate(ROBOTS):
+        for i, robot in enumerate(DRAWN):
             for k, name in enumerate(sets):
                 c = index[(grounds, density, robot, name, SHOWN, "hidden")]
                 ax.bar(i + (k - (len(sets) - 1) / 2) * width, c["pct"], width, yerr=c["pct_ci"],
                        color=COLOURS[robot], alpha=ALPHA[name], capsize=2,
                        label=name if i == 0 else None)
-        ax.set_xticks(range(len(ROBOTS)), ROBOTS, rotation=20, ha="right")
+        ax.set_xticks(range(len(DRAWN)), DRAWN, rotation=20, ha="right")
         ax.set_title(f"{grounds}, leaf density {density}", fontsize=10)
         ax.grid(axis="y", alpha=0.3)
     axes[0][0].set_ylabel(f"hidden undersides found at {SHOWN} px/mm\n[% of all leaves]")

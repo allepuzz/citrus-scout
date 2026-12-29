@@ -38,6 +38,7 @@ METRICS = [  # key in results, column, axis label, scale
 ]
 COLOURS = {"rover": "#D55E00", "steer_rover": "#E69F00", "hexapod": "#0072B2",
            "hexapod_touch": "#56B4E9"}
+DRAWN = ("steer_rover", "rover", "hexapod_touch")  # the figures; the tables keep every robot
 
 
 def load_latest_run(path: Path) -> list[dict]:
@@ -92,6 +93,7 @@ def main() -> None:
 
     fig, axes = plt.subplots(2, 3, figsize=(13, 7))
     x = np.arange(len(order))
+    robots = [r for r in DRAWN if r in robots]
     for ax, (_, col, label, _) in zip(axes.ravel(), METRICS):
         for j, robot in enumerate(robots):
             sel = [next(r for r in rows if r["terrain"] == t and r["robot"] == robot) for t in order]
