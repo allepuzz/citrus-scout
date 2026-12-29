@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> None:
     robot, controller, terrain, points, task, nav, planner, scenery, tree = setup(
         cfg, args.robot, args.terrain, args.seed, args.leaf_density)
     state = {"viewer": None, "wall": None}
-    reveal = Reveal(*tree, STYLES[args.style])
+    reveal = Reveal(*tree, STYLES[args.style], lift=float(terrain.height(0.0, 0.0)))
 
     class Closed(Exception):
         pass

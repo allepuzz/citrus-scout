@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,10 @@ def run(cfg: dict, robot_name: str, seed: int, leaf_density: float, min_value: f
             "value": [s["value"] for s in done], "leaves_added": added.tolist()}
 
 
+def _job(job: tuple) -> dict:
+    return run(*job)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config")
@@ -53,15 +58,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--min-value", type=float, default=0.0)
     parser.add_argument("--choose", choices=("nearest", "value"), default="nearest")
     parser.add_argument("--out", default="results/photo_value.jsonl")
+    parser.add_argument("--jobs", type=int, default=1, help="runs at the same time")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     values, leaves = [], []
-    for name in args.robots:
-        for seed in args.seeds:
-            row = run(cfg, name, seed, args.leaf_density, args.min_value, args.choose)
+    jobs = [(cfg, name, seed, args.leaf_density, args.min_value, args.choose)
+            for name in args.robots for seed in args.seeds]
+    with ProcessPoolExecutor(args.jobs) as pool:
+        for row in pool.map(_job, jobs):  # in the order given, whatever the number of jobs
+            name, seed = row["robot"], row["seed"]
             with out.open("a") as f:
                 f.write(json.dumps(row) + "\n")
             v, a = np.array(row["value"][1:]), np.array(row["leaves_added"][1:])
