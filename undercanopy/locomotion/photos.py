@@ -11,6 +11,10 @@ camera's true position, taken as level. Leaves have to be split into meshes
 before the run, so they are tested from the planned photo point at the camera
 height above flat ground; the robot stops within its reach tolerance of it.
 Nothing here feeds back into the simulation.
+
+In a video each fruit is also drawn flat on top of the frame, so that it shows
+through the leaves: a filled dot once the robot has found it, a ring while it
+is still to be found, a small grey dot if it was seen from outside anyway.
 """
 
 from __future__ import annotations
@@ -46,6 +50,22 @@ def leaves_added(tree: Tree, positions: np.ndarray, camera_height: float = 0.30)
         seen |= new
         added.append(int(new.sum()))
     return np.array(added)
+
+
+def project(points: np.ndarray, position: np.ndarray, forward: np.ndarray, up: np.ndarray,
+            focal_px: float, size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """Pixel (x, y) of world points for a pinhole camera, and their depth along ``forward``.
+
+    ``size`` is (width, height). Points behind the camera get a depth <= 0.
+    """
+    forward, up = forward / np.linalg.norm(forward), up / np.linalg.norm(up)
+    right = np.cross(forward, up)
+    d = np.asarray(points, dtype=float) - position
+    depth = d @ forward
+    safe = np.where(depth > 1e-9, depth, np.inf)
+    x = size[0] / 2 + focal_px * (d @ right) / safe
+    y = size[1] / 2 - focal_px * (d @ up) / safe
+    return np.column_stack([x, y]), depth
 
 
 class LeafPlan:
@@ -142,6 +162,28 @@ class Reveal:
             self.found |= new
             self.last_new, self.last_time = int(new.sum()), data.time
         self.paint(model)
+
+    def overlay(self, draw, scene: mujoco.MjvScene, size: tuple[int, int], min_radius: float = 5.0) -> None:
+        """Draw every fruit on a rendered frame of ``scene``: found, to find, or seen from outside."""
+        eyes = scene.camera
+        position = (np.array(eyes[0].pos) + np.array(eyes[1].pos)) / 2
+        forward = (np.array(eyes[0].forward) + np.array(eyes[1].forward)) / 2
+        up = (np.array(eyes[0].up) + np.array(eyes[1].up)) / 2
+        focal = size[1] / 2 * eyes[0].frustum_near / eyes[0].frustum_top
+        xy, depth = project(self.tree.fruit_centres, position, forward, up, focal, size)
+        found = tuple(int(255 * c) for c in self.colours["found"])
+        grey = tuple(int(255 * c) for c in self.colours["outside"])
+        for i in np.argsort(-depth):  # far ones first
+            if depth[i] <= 0:
+                continue
+            x, y = xy[i]
+            r = max(min_radius, focal * self.tree.fruit_radius / depth[i])
+            if self.found[i]:
+                draw.ellipse([x - r, y - r, x + r, y + r], fill=found)
+            elif self.outside[i]:
+                draw.ellipse([x - r / 2, y - r / 2, x + r / 2, y + r / 2], fill=grey)
+            else:
+                draw.ellipse([x - r, y - r, x + r, y + r], outline=found, width=2)
 
     def flashing(self, data: mujoco.MjData) -> bool:
         return data.time - self.last_time < self.flash_time

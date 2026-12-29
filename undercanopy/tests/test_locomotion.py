@@ -460,3 +460,16 @@ def test_touch_hexapod_crosses_ridges_that_stop_the_blind_one():
     assert touch["n_reached"] == 3 and touch["n_reached"] > blind["n_reached"]
     assert touch["validity"]["valid"], touch["validity"]["checks"]
     assert touch["shutter_tilt_deg_mean"] < 3.0  # it photographs level
+
+
+def test_project_puts_a_point_ahead_at_the_centre_and_scales_with_depth():
+    from locomotion.photos import project
+
+    position, forward, up = np.zeros(3), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    points = np.array([[2.0, 0.0, 0.0], [2.0, 0.0, 1.0], [4.0, 0.0, 1.0], [2.0, -1.0, 0.0], [-1.0, 0.0, 0.0]])
+    xy, depth = project(points, position, forward, up, focal_px=100.0, size=(640, 480))
+    assert np.allclose(xy[0], [320, 240])
+    assert np.allclose(xy[1], [320, 190])  # above the centre: smaller y
+    assert np.allclose(xy[2], [320, 215])  # twice as far, half the offset
+    assert xy[3][0] > 320  # forward x up points to the camera's right
+    assert depth[4] < 0

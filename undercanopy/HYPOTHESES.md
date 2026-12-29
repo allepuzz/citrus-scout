@@ -272,3 +272,22 @@ watching the open-loop hexapod rock on a ridge without advancing.
   definition of "open loop" above still describes it and the rovers.
 - **Limit, stated in advance.** The controller's constants will be tuned on
   orchard grounds, so its results are those of a tuned controller.
+
+---
+
+## Addendum, 2026-12-20: grounds the touch controller has not seen
+
+Written before any run on orchard grounds 20 to 39. No locomotion result file
+holds a seed above 19; the leaf sweeps use seeds up to 29, but for trees only.
+
+- **Why.** The constants of `hexapod_touch` were tuned on orchard grounds 0 to
+  7, which are among the twenty it was then compared on.
+- **What is added.** The same comparison of the four robots on twenty new
+  grounds, seeds 20 to 39 (`configs/locomotion_orchard_heldout.yaml`).
+- **What does not change.** Ground generator, robots, controllers and their
+  constants, planner, task and metrics. Nothing in `locomotion/control.py` or
+  `locomotion/models.py` is touched between this addendum and the run.
+- **Reporting.** Next to the first twenty grounds, not pooled with them.
+  Exploratory, no thresholds.
+- **Limit, stated in advance.** These are new draws from the same generator,
+  not another kind of ground.
