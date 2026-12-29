@@ -10,14 +10,19 @@ the page cannot show a joint the simulation does not have.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from pathlib import Path
+from unittest import mock
 
 import mujoco
 import numpy as np
 
-from .models import TerrainParams, build, sample_terrain
+from .models import TerrainParams, _smooth_noise, build, sample_terrain
+from .control import HexapodController, NavParams
+from .planner import PlannerParams
 from .run import load_config, make_robot
+from .sim import TaskParams, simulate
 from .validity import PASSIVE_JOINTS, speed_limits
 
 SHAPES = {mujoco.mjtGeom.mjGEOM_SPHERE: "sphere", mujoco.mjtGeom.mjGEOM_CAPSULE: "capsule",
@@ -34,12 +39,13 @@ ABOUT = {
                     "so the rover points its wheels where it wants to go instead of skidding. "
                     "A differential ties the rockers together: when one goes up the other goes down, "
                     "so all four wheels stay on uneven ground."),
-    "hexapod": ("Hexapod",
-                "Six legs of three servos each: hip yaw, hip pitch and knee. It walks a fixed tripod gait "
+    "hexapod": ("Blind hexapod",
+                "The same body, legs and servos as the hexapod. It walks a fixed tripod gait "
                 "and has no sense of the ground."),
-    "hexapod_touch": ("Hexapod that feels the ground",
-                      "The same body, legs and servos. A contact switch in each foot and the body's tilt "
-                      "let it bring each foot down until it touches and keep the body level."),
+    "hexapod_touch": ("Hexapod",
+                      "Six legs of three servos each: hip yaw, hip pitch and knee. A contact switch in "
+                      "each foot and the body's tilt let it bring each foot down until it touches "
+                      "and keep the body level."),
 }
 
 
@@ -128,13 +134,114 @@ def export_robot(name: str, params: dict | None) -> dict:
     return {"id": name, "title": title, "about": about, "mass": round(float(model.body_subtreemass[chassis]), 2),
             "bodies": bodies, "sensors": sensors}
 
+# ------------------------------------------------------------------ walking
+
+# One lap round the trunk that ends where and how it began, so the clip repeats.
+LAP = np.array([[-1.4, 1.2], [1.4, 1.2], [1.4, -1.2], [-1.4, -1.2]])
+LAP_START, LAP_YAW = (-1.4, -1.2), float(np.pi)
+# Orchard ground without clutter and with low relief: random, but nothing to steer round.
+GENTLE = dict(kind="orchard", n_stones=(0, 0), n_branches=(0, 0), n_hoses=(0, 0), n_lemons=(0, 0),
+              basin_height=(0.03, 0.06), bed_height=(0.04, 0.08), furrow_depth=(0.03, 0.06),
+              start_xy=LAP_START)
+GROUNDS = {"flat": [("flat", 0)], "rough": [("rough", seed) for seed in (1, 2, 3)],
+           "ridges": [("ridges", seed) for seed in (4, 5, 6)]}
+EVERY = 7  # control steps per stored frame
+CELL = 0.05  # of the ground drawn on the page [m]
+
+
+def walk_ground(kind: str, seed: int):
+    """The ground of one clip. Ridges are rough soil with ridges of uneven height on it."""
+    if kind == "flat":
+        return sample_terrain(TerrainParams(kind="flat"), seed)
+    if kind == "rough":
+        return sample_terrain(TerrainParams(**GENTLE), seed)
+    terrain = sample_terrain(TerrainParams(**GENTLE, basin_prob=0.0, bed_prob=0.0, furrow_prob=0.0), seed)
+    p, rng = terrain.params, np.random.default_rng(seed)
+    n = terrain.grid.shape[0]
+    ticks = np.linspace(-p.half_extent, p.half_extent, n)
+    xx, yy = np.meshgrid(ticks, ticks)
+    direction, shift = rng.uniform(0, np.pi), rng.uniform(0, 0.8)
+    across = xx * np.cos(direction) + yy * np.sin(direction) + shift
+    tall = 0.10 * np.clip(1 + 0.25 * _smooth_noise(rng, n, p.ridge_cell, 1.0), 0.5, 1.5)  # trough to crest [m]
+    grid = terrain.grid  # changed in place: the terrain itself cannot be reassigned
+    grid += tall / 2 * (1 + np.cos(2 * np.pi * across / 0.8))
+    grid -= grid.min()
+    return terrain
+
+
+def _pack(values: np.ndarray) -> str:
+    return base64.b64encode(np.round(values).astype("<i2").tobytes()).decode("ascii")
+
+
+def export_ground(terrain) -> dict:
+    """Heights on a square grid, in millimetres, and where the trunk stands."""
+    e = terrain.params.half_extent
+    n = int(round(2 * e / CELL)) + 1
+    ticks = np.linspace(-e, e, n)
+    xx, yy = np.meshgrid(ticks, ticks)
+    return {"n": n, "half": e, "z": _pack(1000 * terrain.height(xx, yy)),
+            "trunk": [terrain.params.trunk_radius, terrain.params.trunk_height,
+                      round(float(terrain.height(0.0, 0.0)), 4)]}
+
+
+def record_walk(name: str, cfg: dict, terrain) -> dict:
+    """One simulated lap as frames: chassis position [mm], its quaternion and every hinge angle."""
+    robot, controller = make_robot(name, cfg["robots"].get(name))
+    # No photo is taken on the page, so the lap does not stop at its corners.
+    task = TaskParams(**{**cfg.get("task", {}), "start_xy": LAP_START, "start_yaw": LAP_YAW,
+                         "settle_time": 0.0, "still_rate_deg_s": None, "shutter_window": 0.01})
+    frames, count = [], [0]
+
+    def on_frame(model, data, stops):
+        if data.time < task.warmup:  # the robot settling on the ground is not part of the lap
+            return
+        count[0] += 1
+        if count[0] % EVERY:
+            return
+        chassis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "chassis")
+        hinges = [j for b in range(model.nbody) if model.body_rootid[b] == chassis
+                  for j in range(model.njnt)
+                  if model.jnt_bodyid[j] == b and model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE]
+        angles = data.qpos[model.jnt_qposadr[hinges]]
+        angles = np.arctan2(np.sin(angles), np.cos(angles))  # a wheel's turns do not fit otherwise
+        frames.append(np.concatenate([1000 * data.xpos[chassis], 30000 * data.xquat[chassis], 10000 * angles]))
+
+    # The lap is driven in the order given, not from the nearest point on.
+    # On the page the hexapod turns to face its way. In the study it holds its heading
+    # and walks sideways or backwards, which measures the same and reads as a mistake.
+    with mock.patch("locomotion.sim.order_points", lambda points, start: np.arange(len(points))), \
+            mock.patch.object(HexapodController, "holonomic", False):
+        result = simulate(robot, controller, terrain, LAP, task, NavParams(**cfg.get("nav", {})),
+                          on_frame=on_frame, planner=PlannerParams(**cfg.get("planner", {})))
+    frames = np.array(frames)
+    return {"dt": EVERY * task.control_dt, "frames": len(frames), "width": frames.shape[1],
+            "reached": result["n_reached"], "valid": bool(result["validity"]["valid"]),
+            "data": _pack(frames)}
+
+
+def export_walks(names: list[str], cfg: dict) -> dict:
+    grounds, clips = {}, {name: {} for name in names}
+    for kind, variants in GROUNDS.items():
+        grounds[kind] = []
+        for name_of_ground, seed in variants:
+            terrain = walk_ground(name_of_ground, seed)
+            grounds[kind].append(export_ground(terrain))
+            for name in names:
+                clip = record_walk(name, cfg, terrain)
+                clips[name].setdefault(kind, []).append(clip)
+                print(f"{name} on {kind} {seed}: {clip['frames']} frames, {clip['frames'] * clip['dt']:.0f} s, "
+                      f"{clip['reached']} of {len(LAP)} points, {'valid' if clip['valid'] else 'NOT VALID'}")
+    return {"grounds": grounds, "clips": clips}
+
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config")
     parser.add_argument("--out", default="docs/robots/robots.js")
-    parser.add_argument("--robots", nargs="+", default=["steer_rover", "hexapod", "hexapod_touch"],
+    parser.add_argument("--robots", nargs="+", default=["hexapod_touch", "steer_rover", "rover"],
                         help="which robots the page shows, in order")
+    parser.add_argument("--walks-config", default="configs/locomotion_orchard.yaml",
+                        help="controllers, navigation and planner of the walking clips")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     robots = [export_robot(name, cfg["robots"].get(name)) for name in args.robots]
@@ -147,6 +254,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{r['id']}: {len(r['bodies'])} bodies, {len(joints)} joints, "
               f"{sum(j['motor'] is not None for j in joints)} motors, {r['mass']} kg")
     print(f"wrote {out}")
+    walks = export_walks(args.robots, load_config(args.walks_config))
+    target = out.with_name("walks.js")
+    target.write_text("window.WALKS = " + json.dumps(walks, separators=(",", ":")) + ";\n", encoding="utf-8")
+    print(f"wrote {target}, {target.stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

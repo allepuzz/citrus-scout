@@ -386,3 +386,25 @@ chosen with those results in view.
 - **Limits, stated in advance.** The route runs on these grounds are already
   known. The tree stands on z = 0 here, not on its ground, as in the first
   exploring runs; tree against sky is read from the true tree.
+
+---
+
+## Addendum, 2026-12-22 (second): three robots are presented, not four
+
+Decided by the author with every result in view.
+
+- **What changes.** The README, the figures, the videos and the 3D page
+  present three robots: `steer_rover`, `rover` and `hexapod_touch`, there
+  called the hexapod. The open-loop `hexapod` leaves them.
+- **Why.** `hexapod_touch` is the same machine with a better controller. The
+  open-loop gait is a stage of its development, not a fourth design.
+- **What this departs from.** The addendum of 2026-12-15 said `hexapod` would
+  stay in every comparison as the open-loop reference. It no longer does.
+- **What does not change.** No run is deleted or repeated. The summary tables
+  in `analysis/tables/` keep the four robots, and so do the result files.
+- **For the record, what the open-loop gait did.** It reached 82 ± 14 % of
+  the points with a path on grounds 0 to 19 and 87 ± 9 % on grounds 20 to 39,
+  and 4 ± 6 % on 15 cm ridges. Paired by ground, feeling the ground gained
+  13.5 ± 10.4 and 9.8 ± 7.3 points of all points reached.
+- **Limit.** The robot left out is the one that did worst, and it was left
+  out after seeing that.
