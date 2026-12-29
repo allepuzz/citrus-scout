@@ -21,13 +21,13 @@ uv run python -m undercanopy.run configs/leaf_sweep.yaml --out results/leaf_swee
 uv run python analysis/fig_leaves.py
 
 # Robot comparison: tidy terrains, then random orchard ground
-uv run --group locomotion python -m locomotion.run configs/locomotion.yaml
+uv run --group locomotion python -m locomotion.run configs/locomotion.yaml --jobs 8
 uv run python analysis/fig_locomotion.py
-uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.yaml --out results/locomotion_orchard.jsonl
+uv run --group locomotion python -m locomotion.run configs/locomotion_orchard.yaml --out results/locomotion_orchard.jsonl --jobs 8
 uv run python analysis/fig_locomotion.py results/locomotion_orchard.jsonl
 
 # Exploring robot: nearest edge against most valuable photo
-uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover --seeds 3 4 5 --choose value
+uv run --group locomotion python -m locomotion.photo_value configs/locomotion_orchard.yaml --robots rover steer_rover hexapod hexapod_touch --seeds 3 4 5 --choose value
 
 # One run as a video, or in a 3D window
 uv run --group locomotion python -m locomotion.render configs/locomotion_orchard.yaml --robot rover --explore --out videos/rover_explore0.mp4
@@ -63,7 +63,7 @@ in [h1_summary.csv](analysis/tables/h1_summary.csv).
 
 ## Robots
 
-All three are invented for this study. One joint and one motor per degree of
+All four are invented for this study. One joint and one motor per degree of
 freedom, a mass budget per part, and a validity check on every run.
 
 | Robot | Mass | Moves by |
@@ -71,28 +71,76 @@ freedom, a mass budget per part, and a validity check on every run.
 | `rover` | 12 kg | four wheels, skid steering, rocker per side |
 | `steer_rover` | 13.5 kg | four wheels, each steered on its own kingpin |
 | `hexapod` | 12 kg | 18 servos, fixed tripod gait, no contact sensing |
+| `hexapod_touch` | 12 kg | the same body; feet feel the ground and the body is levelled |
 
 Task: visit 20 photo points under one tree and stop at each.
 
-@@TIDY@@
+### Tidy terrains
 
-@@ORCHARD@@
+Points reached % and, after the dot, camera tilt at the shutter in degrees.
+Ten seeds per terrain, flat is one run. All 164 runs pass the validity check.
+
+| Terrain | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| flat | 100 · 0.0 | 100 · 0.0 | 100 · 0.2 | 100 · 0.0 |
+| hose, 16 mm | 100 · 0.1 | 100 · 0.1 | 100 · 0.2 | 100 · 0.0 |
+| ridges 5 cm | 100 · 4.0 | 100 · 4.0 | 100 · 0.2 | 100 · 1.8 |
+| ridges 10 cm | 100 · 8.0 | 100 · 8.2 | 100 · 0.4 | 84 ± 18 · 3.8 |
+| ridges 15 cm | 100 · 12.1 | 100 · 11.9 | 96 ± 10 · 0.8 | 4 ± 6 · 4.7 |
+
+![Robots on tidy terrains](analysis/figures/fig_locomotion.png)
+
+- The blind hexapod fails on tall ridges and tips over on 4 of 10 at 15 cm.
+- With foot contact and levelling the same body crosses them and shoots level.
+- The rovers reach everything but shoot tilted by the slope they stand on.
+
+All metrics: [locomotion_summary.csv](analysis/tables/locomotion_summary.csv).
+
+### Random orchard ground
+
+Twenty random grounds: rough soil, basin rings, beds, furrows, stones, sticks,
+hoses and loose lemons. Each leg is planned with A* on the true map.
+
+| | `steer_rover` | `rover` | `hexapod_touch` | `hexapod` |
+|---|---|---|---|---|
+| Points reached % | 77 ± 5 | 72 ± 7 | 77 ± 5 | 64 ± 12 |
+| Reached, among points with a path % | 100 ± 0 | 94 ± 7 | 99.7 ± 0.6 | 82 ± 14 |
+| Route time s | 51 ± 3 | 134 ± 69 | 117 ± 11 | 246 ± 116 |
+| Tilt at shutter deg | 7.6 ± 1.4 | 8.1 ± 1.4 | 1.2 ± 0.3 | 6.8 ± 1.3 |
+| Energy J/m | 39 ± 1 | 154 ± 73 | 435 ± 11 | 361 ± 22 |
+
+![Robots on random orchard ground](analysis/figures/fig_locomotion_orchard.png)
+
+- About 23 % of the points have no path: a stone sits too close. Same for all robots.
+- Paired by ground, feeling the ground gains the hexapod 13.5 ± 10.4 points.
+- The steered rover reaches every point that has a path, fastest and cheapest.
+- Legs cost 2 to 11 times the energy per metre of wheels.
+- 3 of 80 runs fail the validity check for sinking into the ground (one `rover`, one of each hexapod). The `rover` tipped over on one ground.
+- The touch controller's constants were tuned on orchard grounds 0 to 7, which are among these twenty.
+
+All metrics: [locomotion_orchard_summary.csv](analysis/tables/locomotion_orchard_summary.csv).
 
 ## Exploring robot
 
 No photo grid: the robot maps the tree's outline from its own photos and stops
 when it is closed. Two rules, nothing learnt: nearest open edge, or the photo
-worth most. Mean of 3 grounds, leaf density 4, 12 723 leaves.
+worth most. It drops a goal after 6 s without getting nearer. Mean of 3
+grounds, leaf density 4, 12 723 leaves.
 
-| Robot | Rule | Undersides added, 10 photos | 20 photos | Photos in all | Route time s |
-|---|---|---|---|---|---|
-| rover | nearest | 667 | 1242 | 26 | 161 |
-| rover | value | 714 | 1490 | 30 | 170 |
-| steer_rover | nearest | 551 | 1178 | 31 | 685 |
-| steer_rover | value | 804 | 1541 | 37 | 777 |
+| Robot | Rule | Undersides added, 10 photos | 20 photos | Photos | Goals dropped | Route time s |
+|---|---|---|---|---|---|---|
+| rover | nearest | 667 | 1253 | 26 | 1 | 155 |
+| rover | value | 762 | 1493 | 36 | 3 | 210 |
+| steer_rover | nearest | 550 | 1193 | 30 | 1 | 97 |
+| steer_rover | value | 817 | 1566 | 37 | 0 | 109 |
+| hexapod | nearest | 587 | 1289 | 29 | 18 | 331 |
+| hexapod | value | 799 | 1337 | 27 | 65 | 317 |
+| hexapod_touch | nearest | 528 | 1152 | 27 | 1 | 177 |
+| hexapod_touch | value | 841 | 1576 | 38 | 2 | 271 |
 
-- Choosing by value adds 20 to 30 % more undersides in the first 20 photos.
-- The value given to a photo beforehand follows what it brings: correlation 0.72.
+- Choosing by value adds 19 to 37 % more undersides in the first 20 photos, except for the blind hexapod.
+- The blind hexapod drops many goals at rings and furrows; the one that feels the ground drops 1 or 2.
+- The value given to a photo beforehand follows what it brings: correlation 0.71.
 - Three grounds only, so no intervals. The value rule was chosen after seeing results.
 - Tree against sky is read from the true tree, with no error.
 
