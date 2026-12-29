@@ -202,8 +202,16 @@ def simulate(robot, controller_params, terrain: Terrain, points: np.ndarray,
             continue
         n_waypoints += len(path)
         t_start, reached, k = data.time, False, 0
+        # An exploring robot gives up on a goal once it has stopped getting nearer.
+        patience = explorer.params.give_up_after if explorer is not None else np.inf
+        best, t_best = (0, np.inf), data.time
         while data.time - t_start < task.point_timeout and not state["tipped"]:
             last = k == len(path) - 1
+            left = float(np.linalg.norm(path[k] - xy))
+            if k > best[0] or left < best[1] - 0.05:
+                best, t_best = (k, left), data.time
+            elif data.time - t_best > patience:
+                break
             if np.linalg.norm(path[k] - xy) <= (task.reach_tolerance if last else task.via_tolerance):
                 if last:
                     reached = True
