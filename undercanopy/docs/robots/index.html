@@ -57,16 +57,22 @@
   select { font: inherit; width: 100%; padding: 5px 6px; border: 1px solid var(--grey-light); border-radius: 2px;
            background: var(--paper); color: var(--ink); }
   #failed { position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 24px; color: var(--grey); }
+  /* The notes are folded away until asked for, so the model has the whole width. */
+  #more { margin-left: auto; }
+  body.folded { grid-template-columns: minmax(0, 1fr); }
+  body.folded aside { display: none; }
   @media (max-width: 760px) {
     body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(260px, 55vh) auto; height: auto; min-height: 100%; }
+    body.folded { grid-template-rows: auto minmax(260px, 1fr); height: 100%; }
     aside { border-left: 0; border-top: 1px solid var(--rule); overflow: visible; }
   }
 </style>
 </head>
-<body>
+<body class="folded">
 <header>
   <h1>The robots, joint by joint</h1>
   <div class="tabs" id="tabs" role="tablist" aria-label="Robot"></div>
+  <button id="more" aria-expanded="false" aria-controls="notes" title="Show or hide the description of the robot, its joints and how to read the drawing">Details</button>
 </header>
 
 <div id="stage">
@@ -85,7 +91,7 @@
   <div id="failed">This page needs WebGL, which this browser has turned off.</div>
 </div>
 
-<aside>
+<aside id="notes">
   <h2 id="title"></h2>
   <p class="facts" id="facts"></p>
   <p id="about"></p>
@@ -632,6 +638,10 @@ $("axes").addEventListener("click", e => {
   showAxes = !showAxes; e.currentTarget.setAttribute("aria-pressed", showAxes); paint();
 });
 $("reset").addEventListener("click", () => setMode("stand"));
+$("more").addEventListener("click", e => {
+  const folded = document.body.classList.toggle("folded");
+  e.currentTarget.setAttribute("aria-expanded", String(!folded));
+});
 for (const b of document.querySelectorAll("[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
 $("home").addEventListener("click", () => {
   Object.assign(view, { az: home.az, el: home.el, dist: walk ? 3.2 : home.dist });
